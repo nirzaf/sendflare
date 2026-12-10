@@ -11,5 +11,8 @@
   "scripts": {
     "build": "echo 'design-tokens: source-only'",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "tailwindcss": "^4.3.3"
   }
 }

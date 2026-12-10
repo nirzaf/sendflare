@@ -35,7 +35,9 @@ export const DnsRecord = z.object({
    */
   status: z.enum(['not_started', 'pending', 'verified', 'failed', 'error']),
   /** Which transport needs this record. The union is rendered per provider. */
-  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'all']).default('all'),
+  provider: z
+    .enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph', 'all'])
+    .default('all'),
   /** Human explanation shown under the row — the design's setup screen shows one per record. */
   purpose: z.string().optional(),
   /**
@@ -62,6 +64,7 @@ export const DomainStatus = z.enum([
   'verified',
   'failed',
   'temporary_failure',
+  'external',
 ])
 
 export const Domain = z.object({
@@ -104,7 +107,10 @@ export const Domain = z.object({
   /** Null until the first successful verification, then the last one that passed. */
   last_verified_at: IsoDate.nullable().optional(),
   /** The transport the records were derived from. Null = the workspace default. */
-  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp']).nullable().optional(),
+  provider: z
+    .enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'])
+    .nullable()
+    .optional(),
   /**
    * Can this domain send: verified *and* DKIM and SPF actually resolving.
    *

@@ -63,13 +63,16 @@ const STATUS_OPTIONS = [
   'bounced',
   'complained',
   'failed',
+  'unknown',
   'canceled',
 ].map((value) => ({ value, label: value.replace(/_/g, ' ') }))
 
-const PROVIDER_OPTIONS = ['cloudflare', 'ses', 'resend', 'smtp'].map((value) => ({
-  value,
-  label: value,
-}))
+const PROVIDER_OPTIONS = ['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'].map(
+  (value) => ({
+    value,
+    label: value,
+  }),
+)
 
 /** Local calendar day, not UTC: `toISOString()` would move the boundary for most readers. */
 const isoDay = (date: Date): string => {

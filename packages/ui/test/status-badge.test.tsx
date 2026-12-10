@@ -27,6 +27,8 @@ const ALL_STATUSES: Status[] = [
   'not_started',
   'error',
   'temporary_failure',
+  'unknown',
+  'external',
   'revoked',
   'expired',
   'enabled',

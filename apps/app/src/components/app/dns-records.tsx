@@ -53,6 +53,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   ses: 'Amazon SES',
   resend: 'Resend',
   smtp: 'SMTP',
+  microsoft_graph: 'Microsoft 365',
 }
 
 const recordKey = (record: DnsRecord): string => `${record.record}:${record.name}:${record.value}`
@@ -127,10 +128,12 @@ export const DnsRecordTable = ({
               </a>
             </Button>
           ) : null}
-          <Button size="sm" variant="outline" onClick={onVerify} disabled={verifying}>
-            <RefreshCw aria-hidden="true" className={verifying ? 'animate-spin' : undefined} />
-            {verifying ? 'Checking…' : 'Check records'}
-          </Button>
+          {domain.provider === 'microsoft_graph' ? null : (
+            <Button size="sm" variant="outline" onClick={onVerify} disabled={verifying}>
+              <RefreshCw aria-hidden="true" className={verifying ? 'animate-spin' : undefined} />
+              {verifying ? 'Checking…' : 'Check records'}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -164,7 +167,9 @@ export const DnsRecordTable = ({
             {records.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={specific ? 7 : 6} className="py-8 text-center text-muted">
-                  No records yet. They are generated when the domain is created.
+                  {domain.provider === 'microsoft_graph'
+                    ? 'Microsoft 365 supplies tenant-specific DNS values. Nothing is generated here.'
+                    : 'No records yet. They are generated when the domain is created.'}
                 </TableCell>
               </TableRow>
             ) : (

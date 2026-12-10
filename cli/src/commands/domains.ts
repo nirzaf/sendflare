@@ -13,13 +13,14 @@ export const domainsFlags: FlagSpecs = {
 export const domainsSetFlags: FlagSpecs = {
   provider: {
     kind: 'string',
-    describe: 'Pin this domain to one transport: cloudflare, ses, resend, smtp, or none',
+    describe:
+      'Pin this domain to one transport: cloudflare, ses, resend, smtp, microsoft_graph, or none',
   },
   unset: { kind: 'boolean', describe: 'Return the domain to the workspace routing rules' },
   json: { kind: 'boolean', describe: 'Print the updated domain record as JSON' },
 }
 
-const PROVIDERS = ['cloudflare', 'ses', 'resend', 'smtp'] as const
+const PROVIDERS = ['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'] as const
 
 interface DnsRecord {
   record: string
@@ -150,7 +151,9 @@ export const domainsSet = async (ctx: CommandContext) => {
   const raw = ctx.args.flags.provider as string | undefined
   const unset = ctx.args.flags.unset === true || raw === 'none'
   if (!unset && raw === undefined) {
-    throw new CliError('Pass --provider <cloudflare|ses|resend|smtp>, or --provider none.')
+    throw new CliError(
+      'Pass --provider <cloudflare|ses|resend|smtp|microsoft_graph>, or --provider none.',
+    )
   }
   if (!unset && !PROVIDERS.includes(raw as (typeof PROVIDERS)[number])) {
     throw new CliError(`Unknown provider: ${raw}`, {

@@ -19,7 +19,10 @@ export const sendFlags: FlagSpecs = {
   data: { kind: 'string', describe: 'JSON template data' },
   tag: { kind: 'list', describe: 'Tags as name=value' },
   'scheduled-at': { kind: 'string', describe: 'ISO time, or "in 30 min"' },
-  provider: { kind: 'string', describe: 'Pin one transport: cloudflare|ses|resend|smtp' },
+  provider: {
+    kind: 'string',
+    describe: 'Pin one transport: cloudflare|ses|resend|smtp|microsoft_graph',
+  },
   json: { kind: 'boolean', describe: 'Print the API response as JSON' },
 }
 

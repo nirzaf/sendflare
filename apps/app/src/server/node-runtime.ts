@@ -78,6 +78,26 @@ const env: Env = {
   ...(process.env.MS_DEFAULT_PROVIDER
     ? { MS_DEFAULT_PROVIDER: process.env.MS_DEFAULT_PROVIDER as Env['MS_DEFAULT_PROVIDER'] }
     : {}),
+  ...(process.env.MS_GRAPH_TENANT_ID ? { MS_GRAPH_TENANT_ID: process.env.MS_GRAPH_TENANT_ID } : {}),
+  ...(process.env.MS_GRAPH_CLIENT_ID ? { MS_GRAPH_CLIENT_ID: process.env.MS_GRAPH_CLIENT_ID } : {}),
+  ...(process.env.MS_GRAPH_CLIENT_SECRET
+    ? { MS_GRAPH_CLIENT_SECRET: process.env.MS_GRAPH_CLIENT_SECRET }
+    : {}),
+  ...(process.env.MS_GRAPH_SENDER_MAILBOXES
+    ? { MS_GRAPH_SENDER_MAILBOXES: process.env.MS_GRAPH_SENDER_MAILBOXES }
+    : {}),
+  ...(process.env.MS_GRAPH_MAX_MESSAGES_PER_MINUTE
+    ? { MS_GRAPH_MAX_MESSAGES_PER_MINUTE: process.env.MS_GRAPH_MAX_MESSAGES_PER_MINUTE }
+    : {}),
+  ...(process.env.MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE
+    ? { MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE: process.env.MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE }
+    : {}),
+  ...(process.env.MS_GRAPH_MAX_RECIPIENTS_PER_DAY
+    ? { MS_GRAPH_MAX_RECIPIENTS_PER_DAY: process.env.MS_GRAPH_MAX_RECIPIENTS_PER_DAY }
+    : {}),
+  ...(process.env.MS_GRAPH_MAX_CONCURRENT_REQUESTS
+    ? { MS_GRAPH_MAX_CONCURRENT_REQUESTS: process.env.MS_GRAPH_MAX_CONCURRENT_REQUESTS }
+    : {}),
   ...(process.env.EVENT_DETAIL ? { EVENT_DETAIL: process.env.EVENT_DETAIL as 'on' | 'off' } : {}),
   ...(process.env.MS_OWNER_EMAIL ? { MS_OWNER_EMAIL: process.env.MS_OWNER_EMAIL } : {}),
   ...(process.env.MS_OIDC_ISSUER ? { MS_OIDC_ISSUER: process.env.MS_OIDC_ISSUER } : {}),

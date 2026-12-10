@@ -3,7 +3,7 @@
  *
  * We self-host rather than linking the Google CDN (see packages/design-tokens/
  * src/fonts.css for why). Run once after clone; the files are gitignored so the
- * repo stays small, and `pnpm build` fails loudly if they are missing.
+ * repo stays small, and `bun run build` fails loudly if they are missing.
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'

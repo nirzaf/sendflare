@@ -33,7 +33,7 @@ const domains: App = createRouter()
 domains.use('*', withContext())
 
 /** The four transports, as the column stores them. */
-const ProviderName = z.enum(['cloudflare', 'ses', 'resend', 'smtp'])
+const ProviderName = z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'])
 
 /** The PATCH surface the dashboard actually exposes; the contract omits the return path. */
 const UpdateDomain = UpdateDomainRequest.extend({
@@ -70,22 +70,24 @@ domains.post('/', async (c) => {
   const now = new Date().toISOString()
   const selector = 'ms1'
   const returnPath = body.custom_return_path ?? 'cf-bounce'
-  const dkim = await generateDkimKeypair()
+  const dkim = provider === 'microsoft_graph' ? null : await generateDkimKeypair()
+  const initialStatus = provider === 'microsoft_graph' ? 'external' : 'not_started'
 
   await ctx.sql
     .prepare(
       `INSERT INTO domains (id, workspace_id, name, status, region, dkim_selector, dkim_private_key,
                             dkim_public_key, custom_return_path, provider, created_at, updated_at)
-       VALUES (?, ?, ?, 'not_started', ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
       ctx.workspace.id,
       name,
+      initialStatus,
       body.region ?? 'global',
       selector,
-      dkim.privateKey,
-      dkim.publicKey,
+      dkim?.privateKey ?? null,
+      dkim?.publicKey ?? null,
       returnPath,
       provider,
       now,
@@ -96,17 +98,17 @@ domains.post('/', async (c) => {
   const records = await requiredRecords(ctx, name, {
     selector,
     returnPath,
-    dkimPublicKey: dkim.publicKey,
+    ...(dkim ? { dkimPublicKey: dkim.publicKey } : {}),
     provider,
   })
-  await writeRecords(ctx, id, name, records)
+  await writeRecords(ctx, id, name, records, initialStatus)
 
   return json(
     {
       object: 'domain',
       id,
       name,
-      status: 'not_started',
+      status: initialStatus,
       region: body.region ?? 'global',
       created_at: now,
       custom_return_path: returnPath,
@@ -210,19 +212,43 @@ domains.patch('/:id', async (c) => {
     patch.custom_return_path !== undefined && patch.custom_return_path !== row.custom_return_path
   const providerChanged = patch.provider !== undefined && (patch.provider ?? null) !== row.provider
   if (returnPathChanged || providerChanged) {
-    const dkimPublicKey = await ctx.sql
-      .prepare('SELECT dkim_public_key FROM domains WHERE id = ? AND workspace_id = ?')
+    const dkimKeys = await ctx.sql
+      .prepare(
+        'SELECT dkim_public_key, dkim_private_key FROM domains WHERE id = ? AND workspace_id = ?',
+      )
       .bind(row.id, ctx.workspace.id)
-      .first<{ dkim_public_key: string | null }>()
+      .first<{ dkim_public_key: string | null; dkim_private_key?: string | null }>()
+    let dkimPublicKey = dkimKeys?.dkim_public_key ?? null
+    if (
+      patch.provider !== undefined &&
+      patch.provider !== 'microsoft_graph' &&
+      (!dkimPublicKey || !dkimKeys?.dkim_private_key)
+    ) {
+      const keypair = await generateDkimKeypair()
+      dkimPublicKey = keypair.publicKey
+      await ctx.sql
+        .prepare(
+          'UPDATE domains SET dkim_private_key = ?, dkim_public_key = ? WHERE id = ? AND workspace_id = ?',
+        )
+        .bind(keypair.privateKey, keypair.publicKey, row.id, ctx.workspace.id)
+        .run()
+    }
+    const targetProvider = patch.provider !== undefined ? (patch.provider ?? null) : row.provider
     const records = await requiredRecords(ctx, row.name, {
       selector: row.dkim_selector,
       returnPath: patch.custom_return_path ?? row.custom_return_path,
-      ...(dkimPublicKey?.dkim_public_key ? { dkimPublicKey: dkimPublicKey.dkim_public_key } : {}),
-      provider: (patch.provider !== undefined ? (patch.provider ?? null) : row.provider) as
-        | Provider['name']
-        | null,
+      ...(dkimPublicKey ? { dkimPublicKey } : {}),
+      provider: targetProvider as Provider['name'] | null,
     })
-    await writeRecords(ctx, row.id, row.name, records)
+    let graphDomain =
+      targetProvider === 'microsoft_graph' ||
+      (records.length === 0 && row.provider === 'microsoft_graph' && patch.provider === null)
+    if (!graphDomain && targetProvider === null && records.length === 0) {
+      graphDomain =
+        (await buildRouter(ctx.sql, ctx.workspace.id, ctx.env)).providers[0]?.name ===
+        'microsoft_graph'
+    }
+    await writeRecords(ctx, row.id, row.name, records, graphDomain ? 'external' : 'not_started')
   }
 
   ctx.background(ctx.cache.delete(kvKey.domain(ctx.workspace.id, row.name)))
@@ -260,6 +286,27 @@ domains.post('/:id/verify', async (c) => {
   const ctx = c.get('ctx')
   requireScope(ctx.actor, 'domains:write')
   const row = await loadDomain(ctx, c.req.param('id'))
+
+  if (row.provider === 'microsoft_graph') {
+    const provider = await buildProviderFor(ctx.sql, ctx.workspace.id, 'microsoft_graph', ctx.env)
+    const identity = provider?.identity ? await provider.identity.status(row.name) : null
+    return json({
+      ...toDomain({ ...row, status: 'external' }),
+      records: [],
+      ...readiness([]),
+      sending_ready: false,
+      ...(identity
+        ? {
+            identity: {
+              status: identity.status,
+              detail: identity.detail ?? null,
+              external: identity.external ?? null,
+            },
+          }
+        : {}),
+      checked: { total: 0, resolved: 0, errored: 0 },
+    })
+  }
 
   const stored = await ctx.sql
     .prepare(
@@ -982,7 +1029,7 @@ async function generateDkimKeypair(): Promise<{ privateKey: string; publicKey: s
 // DNS requirements
 // ---------------------------------------------------------------------------
 
-type ProviderTag = 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'all'
+type ProviderTag = 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph' | 'all'
 
 interface RequiredRecord extends DnsRequirement {
   provider: ProviderTag
@@ -1037,6 +1084,7 @@ async function requiredRecords(
     provider?: Provider['name'] | null
   },
 ): Promise<RequiredRecord[]> {
+  if (opts.provider === 'microsoft_graph') return []
   const router = await buildRouter(ctx.sql, ctx.workspace.id, ctx.env)
   const chosen = opts.provider
     ? router.providers.filter((p) => p.name === opts.provider)
@@ -1044,6 +1092,8 @@ async function requiredRecords(
   // A domain bound to a transport the workspace has since turned off would
   // otherwise silently produce no records at all.
   let active = chosen.length > 0 ? chosen : router.providers
+  if (active.length > 0 && active.every((provider) => provider.name === 'microsoft_graph'))
+    return []
 
   // Cloudflare is the default transport, so its records belong in the zone
   // whether or not this deployment can currently stand it up — see
@@ -1161,6 +1211,7 @@ async function writeRecords(
   domainId: string,
   domainName: string,
   records: RequiredRecord[],
+  domainStatus: 'not_started' | 'external' = 'not_started',
 ): Promise<void> {
   const statements = [
     // Every row is about to be re-inserted as `not_started`, so the domain's own
@@ -1169,10 +1220,10 @@ async function writeRecords(
     // otherwise" the reader was looking at.
     ctx.sql
       .prepare(
-        `UPDATE domains SET status = 'not_started', last_verified_at = NULL, updated_at = ?
+        `UPDATE domains SET status = ?, last_verified_at = NULL, updated_at = ?
           WHERE id = ? AND workspace_id = ?`,
       )
-      .bind(new Date().toISOString(), domainId, ctx.workspace.id),
+      .bind(domainStatus, new Date().toISOString(), domainId, ctx.workspace.id),
     ctx.sql
       .prepare('DELETE FROM domain_dns_records WHERE workspace_id = ? AND domain_id = ?')
       .bind(ctx.workspace.id, domainId),

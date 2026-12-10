@@ -1,6 +1,7 @@
 import type { StatusDotTone, TerminalLine } from '@mailysend/ui'
 import {
   Button,
+  Callout,
   MonoChip,
   StatusDot,
   Tabs,
@@ -43,6 +44,7 @@ const EVENT_TONE: Record<string, StatusDotTone> = {
   bounced: 'warning',
   complained: 'warning',
   failed: 'warning',
+  unknown: 'amber',
   canceled: 'muted',
 }
 
@@ -72,7 +74,11 @@ const TimelineRow = ({ event }: { event: EmailTimelineEventRecord }) => {
     <li className="flex flex-col gap-1.5 border-b border-line-soft px-4 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2.5">
         <StatusDot tone={eventTone(event.type)} size={8} />
-        <span className="font-mono text-[12.5px] text-ink">{event.type.replace(/_/g, ' ')}</span>
+        <span className="font-mono text-[12.5px] text-ink">
+          {event.provider === 'microsoft_graph' && event.type === 'sent'
+            ? 'accepted'
+            : event.type.replace(/_/g, ' ')}
+        </span>
         <time dateTime={event.occurred_at} className="font-mono text-[11.5px] text-muted-2">
           {dateTime(event.occurred_at)}
         </time>
@@ -301,6 +307,19 @@ export const LogDrawer = ({ emailId }: { emailId: string }) => {
 
   return (
     <div className="flex flex-col gap-3">
+      {message.provider === 'microsoft_graph' && message.status === 'sent' ? (
+        <Callout variant="info" title="Accepted by Exchange Online">
+          Microsoft Graph returned HTTP 202. This confirms acceptance for processing, not delivery
+          to the recipient. Graph does not send delivery event callbacks.
+        </Callout>
+      ) : null}
+      {message.status === 'unknown' ? (
+        <Callout variant="warn" title="The send outcome is unknown">
+          Microsoft Graph may have accepted this message before the connection ended. Studytomy
+          Portal did not submit it again. Check the mailbox’s Sent Items and Exchange message trace
+          before deciding whether to resend.
+        </Callout>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="ms-eyebrow text-muted-2">message id</span>
         <CopyValue value={message.id} label="message id" truncate={false} />

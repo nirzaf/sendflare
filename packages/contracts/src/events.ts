@@ -30,6 +30,8 @@ export const STATE_RANK = {
   complained: 90,
   bounced: 95,
   failed: 96,
+  /** The provider may have accepted the message, so no retry is safe. */
+  unknown: 97,
 } as const
 export type StateName = keyof typeof STATE_RANK
 
@@ -89,7 +91,7 @@ export const NormalizedEvent = z.object({
   type: NormalizedEventType,
   recipient: z.string(),
   occurred_at: IsoDate,
-  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'internal']),
+  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph', 'internal']),
   provider_message_id: z.string().nullable(),
 
   /** Verbatim SMTP response, when the provider gives one. Shown in the log drawer. */

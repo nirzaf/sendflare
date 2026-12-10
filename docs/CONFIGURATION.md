@@ -33,7 +33,7 @@ overwrites a secret on every deploy.
 |---|---|
 | `MS_SECRET` | A 32-byte secret is generated on first boot and stored in the `settings` table, so it survives restarts and redeploys. Set it explicitly to keep the signing key out of the database and to be able to rotate it. Must be at least 32 characters if you do set it. |
 | `MS_PUBLIC_URL` | Learned from the first request's own origin and stored. A deployment first reached on `workers.dev` and later on a custom domain adopts the custom domain; a `localhost` origin is never stored, so development cannot poison a real deployment, and a `workers.dev` request can no longer drag an instance back off its custom domain. **Passkeys are bound to this hostname** — see "First run" below. |
-| `MS_DATA_KEY` | Falls back to `MS_SECRET`. Set it separately if you want to rotate one without the other. |
+| `MS_DATA_KEY` | Falls back to `MS_SECRET` for existing provider credentials. Microsoft Graph credentials require a separately set key of at least 32 characters. |
 | `MS_TRACKING_URL` | Falls back to `MS_PUBLIC_URL`. Set it if tracking links should point at a separate host. |
 
 ## What you may want to set
@@ -41,7 +41,15 @@ overwrites a secret on every deploy.
 | Variable | Default | What it does |
 |---|---|---|
 | `MS_MODE` | `single` | `single` for a self-hosted instance, `saas` for the hosted product |
-| `MS_DEFAULT_PROVIDER` | `cloudflare` | The transport used when a workspace has configured none |
+| `MS_DEFAULT_PROVIDER` | `cloudflare` | The transport used when a workspace has configured none. `microsoft_graph` selects Graph as the only environment fallback and fails closed if its configuration is missing or invalid. |
+| `MS_GRAPH_TENANT_ID` | — | Microsoft Entra tenant ID; optional deployment-level Graph configuration |
+| `MS_GRAPH_CLIENT_ID` | — | Entra application client ID |
+| `MS_GRAPH_CLIENT_SECRET` | — | Entra application secret; store as a deployment secret |
+| `MS_GRAPH_SENDER_MAILBOXES` | — | Comma-, semicolon-, or newline-separated sender mailbox allowlist |
+| `MS_GRAPH_MAX_MESSAGES_PER_MINUTE` | `10` | Graph messages/minute; maximum `30` |
+| `MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE` | `50` | To + CC + BCC per message; maximum `500` |
+| `MS_GRAPH_MAX_RECIPIENTS_PER_DAY` | `5000` | Rolling recipient limit; maximum `10000` |
+| `MS_GRAPH_MAX_CONCURRENT_REQUESTS` | `2` | Concurrent Graph requests; maximum `20` |
 | `MS_OWNER_EMAIL` | — | Optional and *restrictive*: it does not create an owner, it limits who may claim the instance at `/setup`. Setting it also means `/setup` does not ask for the claim code — one lock instead of two. Not on the deploy form |
 | `MS_REQUIRE_CLAIM_CODE` | off | `1`, `true`, `yes`, `on` or `required` mints a claim code on first boot, prints it to the log and makes `/setup` ask for it. For a URL that is public before you reach `/setup`; the cost is a credential that exists only in a log line. Read on every `/setup`, so turning it off lets the operator of a deployment that already has a code straight in |
 | `MS_LANDING` | `app` when `MS_MODE=single`, else `marketing` | What `/` serves: `app` redirects to the dashboard (or `/setup` while unclaimed), `marketing` serves the public site |
@@ -51,6 +59,13 @@ overwrites a secret on every deploy.
 | `MS_ACCESS_AUD` | — | The Access application's AUD tag. Both are required for Access sign-in |
 | `PORT` | `8917` | Node deployments only |
 | `MS_DATA_DIR` | `./.data` | Node deployments only: SQLite, blobs and the queue spool |
+
+For Microsoft Graph, workspace credentials take precedence over these optional
+deployment values. An existing disabled, incomplete, or unreadable Graph
+settings row does not fall back to environment credentials. In a hosted
+multi-workspace deployment, configure Graph in each workspace instead of using
+shared environment credentials. See [MICROSOFT_GRAPH.md](MICROSOFT_GRAPH.md)
+for Entra registration, Exchange mailbox scoping, and Microsoft 365 DNS setup.
 
 ## First run
 
@@ -269,7 +284,7 @@ ground:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=...
-npx mailysend provision
+bunx mailysend provision
 ```
 
 That token needs `Queues:Edit`, plus `Workers Scripts:Edit`, `D1:Edit`,
@@ -280,39 +295,20 @@ CI.
 
 ## Workers Builds
 
-Cloudflare infers the build and deploy commands from the repository, and its
-inference used to be wrong here in two ways. Both are now fixed in the repo, so
-**the inferred commands work and there is nothing to change in the dashboard.**
-What follows is why, because the failures are silent-looking and worth
-recognising.
-
-It proposes `pnpm deploy`, and `deploy` is one of pnpm's own subcommands, so
-the built-in wins and the script of that name never runs — it fails with
-`ERR_PNPM_INVALID_DEPLOY_TARGET: This command requires one parameter`. No
-script in this repository is called `deploy` any more, precisely so that
-nothing can land on that trap again.
-
-It then proposes a bare `npx wrangler deploy`, run from the repository root. In
-a pnpm workspace with no config at the root, wrangler cannot tell which package
-is the Worker and stops before doing anything:
-
-```
-✘ [ERROR] The Cloudflare application detection logic has been run in the root
-of a workspace instead of targeting a specific project.
-```
-
-So `build:cf` ends by writing a root `wrangler.json` (`scripts/emit-root-wrangler.mjs`)
+For predictable deployments, set the build and deploy commands under
+**Workers → your Worker → Settings → Builds**. `build:cf` writes a root
+`wrangler.json` (`scripts/emit-root-wrangler.mjs`)
 — a copy of the config Vite generates next to the bundle, with its two path
 fields rewritten to be root-relative. Bindings still have exactly one source of
 truth: the root file is regenerated from the generated one on every build, is
 build output, and is gitignored.
 
-If you would rather be explicit, under **Workers → your Worker → Settings → Builds**:
+Use these values under **Workers → your Worker → Settings → Builds**:
 
 | | |
 |---|---|
-| Build command | `pnpm run build:cf` |
-| Deploy command | `npx wrangler deploy -c apps/app/.output-cf/server/wrangler.json` |
+| Build command | `bun run build:cf` |
+| Deploy command | `bunx wrangler deploy -c apps/app/.output-cf/server/wrangler.json` |
 
 Two details there are load-bearing. `build:cf` rather than `build:node`: the
 Node target emits `.output/server/server.js`, a socket server that is not a
@@ -331,7 +327,7 @@ runtime `MS_LANDING` is a separate decision and can still be `app`.
 **The build reads `.env` at the repository root**, because for the life of the
 site it did not, and that is why `sitemap.xml` never existed. `MS_PUBLIC_URL`
 lived in the `.env` the process manager loads at *run* time; nothing put it in
-the shell during `pnpm build:node`, so the host resolved to `undefined`, the
+the shell during `bun run build:node`, so the host resolved to `undefined`, the
 sitemap was silently disabled, and `robots.txt` advertised a URL that returned
 404. Both halves of the build now read the same file — `vite.config.ts` to
 enable the sitemap, and `scripts/llms.ts`, which runs as a separate process, to
@@ -344,8 +340,8 @@ output rather than committed under `public/`. They used to be static files with
 shipped verbatim. A build that produced no sitemap now writes a `robots.txt`
 with no `Sitemap:` line at all, rather than advertising one that is not there.
 
-The root `build` script is an alias for `build:cf`, so the build command works
-whether Cloudflare guesses `pnpm build` or you set it explicitly.
+The root `build` script is an alias for `build:cf`. The explicit command uses
+`bun run build:cf` so Bun invokes the package script.
 
 `MS_PUBLIC_URL` is deliberately **not** set in `wrangler.jsonc`. A placeholder
 there would pin the instance to a hostname nobody owns — every tracking pixel,

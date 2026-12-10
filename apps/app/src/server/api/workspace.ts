@@ -33,14 +33,14 @@ const SETTING_DEFAULTS = {
   // send. See the column comment on `domains.open_tracking`.
   open_tracking: false,
   click_tracking: false,
-  provider: 'cloudflare' as 'cloudflare' | 'ses' | 'resend' | 'smtp',
-  failover_provider: null as 'cloudflare' | 'ses' | 'resend' | 'smtp' | null,
+  provider: 'cloudflare' as 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph',
+  failover_provider: null as 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph' | null,
   log_retention_days: 30,
   raw_message_retention_days: 7,
   suppression_sync: true,
 }
 
-const Provider = z.enum(['cloudflare', 'ses', 'resend', 'smtp'])
+const Provider = z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'])
 
 const UpdateSettings = z.object({
   name: z.string().min(1).max(120).optional(),

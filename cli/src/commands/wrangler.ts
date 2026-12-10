@@ -33,7 +33,7 @@ const run = (args: string[]): Promise<number> =>
       reject(
         code === 'ENOENT'
           ? new CliError('wrangler is not installed.', {
-              hint: 'pnpm add -D wrangler, or npm i -g wrangler.',
+              hint: 'bun add -d wrangler, or npm i -g wrangler.',
             })
           : error,
       )

@@ -28,7 +28,7 @@ const PORT = Number(process.env.PORT ?? 8917)
 const HOST = process.env.HOST ?? '127.0.0.1'
 
 if (!existsSync(SERVER)) {
-  console.error(`[mailysend] no build at ${SERVER}. Run: pnpm build:node`)
+  console.error(`[mailysend] no build at ${SERVER}. Run: bun run build:node`)
   process.exit(1)
 }
 

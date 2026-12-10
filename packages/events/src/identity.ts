@@ -21,12 +21,15 @@ export const eventId = (input: {
   type: NormalizedEventType
   recipient: string
   occurredAt: string | Date
+  /** Internal message id for providers such as Graph that return no id. */
+  internalId?: string
 }): Promise<string> => {
   const seconds = Math.floor(new Date(input.occurredAt).getTime() / 1000)
   return sha256Hex(
     [
       input.provider,
       input.providerMessageId ?? '',
+      input.providerMessageId === null ? (input.internalId ?? '') : '',
       input.type,
       input.recipient.toLowerCase(),
       String(seconds),

@@ -3,7 +3,7 @@
  *
  * Cloudflare Workers Builds and the Deploy to Cloudflare button both run their
  * deploy command from the repository root, and both default it to a bare
- * `npx wrangler deploy`. In a pnpm workspace with no config at the root that
+ * `bunx wrangler deploy`. In a workspace with no config at the root that
  * fails before it does anything:
  *
  *   The Cloudflare application detection logic has been run in the root of a
@@ -58,7 +58,7 @@ if (!wantsAnalyticsEngine && config.analytics_engine_datasets?.length) {
     `[wrangler] Analytics Engine left out (${dropped}) — set MS_ANALYTICS_ENGINE=1 to include it, ` +
       'after enabling Analytics Engine on the account.',
   )
-  // The bundle's own config is deployed by `pnpm deploy:cf` and `wrangler dev`,
+  // The bundle's own config is deployed by `bun run deploy:cf` and `wrangler dev`,
   // so it has to agree with the one at the root or the two paths diverge.
   const bundled = JSON.parse(readFileSync(generated, 'utf8'))
   delete bundled.analytics_engine_datasets
@@ -81,7 +81,7 @@ if (!wantsAnalyticsEngine && config.analytics_engine_datasets?.length) {
 const scoped = scopeQueueNames(config)
 if (scoped.length > 0) {
   console.log(`[wrangler] scoped to "${workerName(config)}": ${scoped.join(', ')}`)
-  // The bundle's own config is what `pnpm deploy:cf` deploys, so it has to
+  // The bundle's own config is what `bun run deploy:cf` deploys, so it has to
   // carry the same names as the root copy.
   const bundled = JSON.parse(readFileSync(generated, 'utf8'))
   scopeQueueNames(bundled)

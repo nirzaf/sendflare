@@ -106,6 +106,8 @@ function DomainDetail() {
       const errored = verified.checked?.errored ?? 0
       if (verified.status === 'verified') {
         toast.success('Every record resolves. This domain can send.')
+      } else if (verified.status === 'external') {
+        toast.message('Microsoft 365 manages DNS for this sender domain; DNS was not checked here.')
       } else if (errored > 0) {
         // A resolver that would not answer is not a customer who got it wrong,
         // and reporting it as "records outstanding" sent people to re-check a
@@ -155,7 +157,8 @@ function DomainDetail() {
    */
   const attempt = useRef(0)
   const verifying = verify.isPending
-  const settled = domain?.status === 'verified'
+  const settled =
+    domain?.status === 'verified' || (domain?.status === 'external' && Boolean(identity?.external))
   const runVerify = verify.mutate
   useEffect(() => {
     if (settled || verifying) {
@@ -295,17 +298,19 @@ function DomainDetail() {
         sending={sending}
         receiving={receiving}
         sendingAction={
-          <Button
-            size="sm"
-            variant="accent"
-            disabled={verify.isPending}
-            onClick={() => {
-              attempt.current = 0
-              verify.mutate()
-            }}
-          >
-            {verify.isPending ? 'Checking…' : 'Check records'}
-          </Button>
+          transport === 'microsoft_graph' ? undefined : (
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={verify.isPending}
+              onClick={() => {
+                attempt.current = 0
+                verify.mutate()
+              }}
+            >
+              {verify.isPending ? 'Checking…' : 'Check records'}
+            </Button>
+          )
         }
         receivingAction={
           <Button
@@ -332,6 +337,23 @@ function DomainDetail() {
             {domain.last_send_error.provider ? ` · ${domain.last_send_error.provider}` : ''} ·{' '}
             {domain.last_send_error.email_id}
           </span>
+        </Callout>
+      ) : null}
+
+      {transport === 'microsoft_graph' ? (
+        <Callout variant="info" title="Microsoft 365 manages sender DNS">
+          Merge <code>include:spf.protection.outlook.com</code> into the domain’s existing SPF
+          record; keep one SPF record only. Copy the DKIM CNAME values from your Microsoft 365
+          tenant, then set the DMARC policy your organization requires. Studytomy Portal does not
+          invent tenant selectors, create DNS records, or change MX records.{' '}
+          <a
+            className="text-accent underline-offset-2 hover:underline"
+            href="https://learn.microsoft.com/microsoft-365/admin/setup/add-domain"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Microsoft 365 domain setup →
+          </a>
         </Callout>
       ) : null}
 
@@ -506,6 +528,7 @@ function DomainDetail() {
                   <SelectItem value="ses">{TRANSPORT_LABEL.ses}</SelectItem>
                   <SelectItem value="resend">{TRANSPORT_LABEL.resend}</SelectItem>
                   <SelectItem value="smtp">{TRANSPORT_LABEL.smtp}</SelectItem>
+                  <SelectItem value="microsoft_graph">{TRANSPORT_LABEL.microsoft_graph}</SelectItem>
                   <SelectItem value="default">Whatever the workspace routes through</SelectItem>
                 </SelectContent>
               </Select>

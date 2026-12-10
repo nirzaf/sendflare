@@ -8,7 +8,7 @@ export const domains = sqliteTable(
     workspaceId: workspaceId(),
     name: text('name').notNull(),
     status: text('status', {
-      enum: ['not_started', 'pending', 'verified', 'failed', 'temporary_failure'],
+      enum: ['not_started', 'pending', 'verified', 'failed', 'temporary_failure', 'external'],
     })
       .notNull()
       .default('not_started'),
@@ -23,7 +23,9 @@ export const domains = sqliteTable(
      * hard fail at every receiver that checks. Records derive from one
      * transport, or from a merge that is a single legal record.
      */
-    provider: text('provider', { enum: ['cloudflare', 'ses', 'resend', 'smtp'] }),
+    provider: text('provider', {
+      enum: ['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'],
+    }),
     /** The DKIM selector we publish. `ms1` unless the customer already uses it. */
     dkimSelector: text('dkim_selector').notNull().default('ms1'),
     dkimPrivateKey: text('dkim_private_key'),
@@ -189,6 +191,7 @@ export const messages = sqliteTable(
     templateId: text('template_id'),
 
     scheduledAt: text('scheduled_at'),
+    expiresAt: text('expires_at'),
     sentAt: text('sent_at'),
     deliveredAt: text('delivered_at'),
     /** Denormalised counters so the log list needs no per-row aggregate. */
@@ -203,6 +206,8 @@ export const messages = sqliteTable(
     sizeBytes: integer('size_bytes'),
     /** Set once the consumer claims the message; the conditional lease against redelivery. */
     leaseUntil: integer('lease_until'),
+    /** Set before Microsoft Graph POST /sendMail; retained if its outcome is unknown. */
+    submissionStartedAt: text('submission_started_at'),
     attempts: integer('attempts').notNull().default(0),
     createdAt: createdAt(),
   },

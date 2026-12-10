@@ -5,10 +5,10 @@
 # a real socket stack. It is a plain OCI image — run it on Cloudflare
 # Containers behind Spectrum, on the same box as a Node deployment, or anywhere
 # else that can hold a port open.
-FROM node:24-alpine AS deps
+FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+RUN bun install --production --no-save
 
 FROM node:24-alpine
 WORKDIR /app

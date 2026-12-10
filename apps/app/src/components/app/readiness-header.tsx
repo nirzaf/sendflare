@@ -22,6 +22,7 @@ const ACTOR_NOTE: Record<Track['actor'], string | null> = {
   'you-here': 'Here, on this page.',
   cloudflare: "In the transport's own dashboard — it is not something we can do for you.",
   'your-dns': 'At your DNS provider.',
+  'microsoft-365': 'In Microsoft 365 and your DNS provider.',
   nobody: null,
 }
 

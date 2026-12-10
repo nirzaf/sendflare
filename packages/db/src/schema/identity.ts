@@ -197,7 +197,9 @@ export const providerConfigs = sqliteTable(
   {
     id: text('id').primaryKey(),
     workspaceId: workspaceId(),
-    provider: text('provider', { enum: ['cloudflare', 'ses', 'resend', 'smtp'] }).notNull(),
+    provider: text('provider', {
+      enum: ['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'],
+    }).notNull(),
     enabled: bool('enabled').notNull().default(true),
     /** Lower runs first. Failover walks this order. */
     priority: integer('priority').notNull().default(100),

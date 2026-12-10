@@ -64,12 +64,12 @@
     }
   },
   "scripts": {
-    "build": "pnpm run build:cli && pnpm run build:js && pnpm run build:types",
-    "build:cli": "pnpm --filter @mailysend/cli run build && node -e \"const f=require('node:fs');f.mkdirSync('dist',{recursive:true});f.copyFileSync('../../cli/dist/mailysend.js','dist/cli.js')\"",
+    "build": "bun run build:cli && bun run build:js && bun run build:types",
+    "build:cli": "bun run --filter @mailysend/cli build && node -e \"const f=require('node:fs');f.mkdirSync('dist',{recursive:true});f.copyFileSync('../../cli/dist/mailysend.js','dist/cli.js')\"",
     "build:js": "esbuild src/index.ts src/compat.ts --bundle --format=esm --platform=neutral --target=es2022 --outdir=dist --external:@react-email/render",
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "prepublishOnly": "pnpm run build"
+    "prepack": "node ../../scripts/check-sdk-package-target.mjs"
   },
   "devDependencies": {
     "@mailysend/contracts": "workspace:*",

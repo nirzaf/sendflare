@@ -47,6 +47,7 @@ const STATUS_MAP: Record<EmailStatus, Status> = {
   complained: 'complained',
   bounced: 'bounced',
   failed: 'failed',
+  unknown: 'unknown',
 }
 
 export const toBadgeStatus = (value: string): Status =>

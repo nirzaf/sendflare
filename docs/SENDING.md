@@ -1,6 +1,6 @@
 # Sending
 
-MailySend does not deliver mail. A transport does, and which one you pick
+Studytomy Portal does not deliver mail. A transport does, and which one you pick
 changes what you have to publish in DNS, how large a message may be, and how
 much you get told about what happened afterwards. This page is about choosing
 one and setting it up honestly.
@@ -11,22 +11,24 @@ response says which fields are set, never what they are.
 
 ## Choosing
 
-| | Cloudflare | Amazon SES | Resend | SMTP relay |
-|---|---|---|---|---|
-| Max message | 5 MiB | 40 MB | 40 MB | 25 MiB (typical) |
-| Reports delivery events | yes | with a configuration set | yes | **no** |
-| Creates the sending identity for you | yes, in its own dashboard | yes, over its API | yes, over its API | no |
-| DNS you publish by hand | **none** | four records | theirs, fetched live | ours, and they are correct |
-| Setup effort | lowest, if the domain is already on Cloudflare | highest | low | medium |
+| | Cloudflare | Amazon SES | Resend | SMTP relay | Microsoft Graph |
+|---|---|---|---|---|---|
+| Max message | 5 MiB | 40 MB | 40 MB | 25 MiB (typical) | 4 MiB request |
+| Reports delivery events | yes | with a configuration set | yes | **no** | **no** |
+| Sending identity | Cloudflare domain | SES identity | Resend domain | relay account | existing Exchange mailbox |
+| DNS you publish by hand | **none** | four records | theirs, fetched live | ours, and they are correct | Microsoft 365 records |
+| Setup effort | lowest, if the domain is already on Cloudflare | highest | low | medium | high (Entra + Exchange) |
 
 The honest summary: **Cloudflare** if the domain is already on your Cloudflare
 account, **SES** if you send at volume and can wait out a sandbox review,
 **Resend** if you want to be sending this afternoon, **SMTP** if you already
-have a relay you trust.
+have a relay you trust, **Microsoft Graph** if your organization sends through
+Microsoft 365 and can scope an Entra application to approved Exchange mailboxes.
 
-A transport with `reportsEvents: false` — that is, SMTP — cannot tell you a
-message was opened, clicked, or bounced hours later. Delivery state stops at
-`sent`, and everything after that is inferred from DSNs. That is a real
+A transport with `reportsEvents: false` — SMTP or Microsoft Graph — cannot tell
+you a message was opened, clicked, or bounced hours later. SMTP acceptance and
+Graph's `202 Accepted` stop short of recipient delivery; ambiguous Graph sends
+are recorded as `unknown` and are not automatically replayed. That is a real
 limitation, not a missing feature.
 
 ## Bind the domain to one transport
@@ -47,10 +49,10 @@ Cloudflare onboards a domain itself, and it does it better than we could.
    Onboard Domain**. The domain must already be on the same Cloudflare account.
 2. Cloudflare writes every record automatically — the MX bounce records, the SPF
    include, DKIM at `cf-bounce._domainkey.<domain>`, and DMARC.
-3. Back in MailySend, press **Check records**. Verification is pure observation
+3. Back in Studytomy Portal, press **Check records**. Verification is pure observation
    over DNS-over-HTTPS, so **no API token is needed**.
 
-MailySend therefore shows **no records to copy** for a Cloudflare domain. The
+Studytomy Portal therefore shows **no records to copy** for a Cloudflare domain. The
 records it lists are marked *published for you* and exist only so verification
 has something to resolve. Publishing your own version of one is how a domain
 ends up with two conflicting answers to the same question.
@@ -65,7 +67,7 @@ why the button hands you to the dashboard rather than pretending to do it.
    `us-east-1` proves nothing about `eu-west-1`.
 2. Bind the domain to SES and press **Set up with this transport**. This calls
    `CreateEmailIdentity` with **BYODKIM**, handing SES the RSA private key
-   MailySend generated for this domain, and configures the MAIL FROM subdomain
+   Studytomy Portal generated for this domain, and configures the MAIL FROM subdomain
    so bounces align with your domain rather than with amazonses.com.
 3. Publish the four records shown, then verify.
 
@@ -85,14 +87,36 @@ pointed at this instance. Without one, SES reports nothing back and
 ## Resend
 
 1. Enter the API key.
-2. Bind the domain to Resend and press **Set up with this transport**. MailySend
+2. Bind the domain to Resend and press **Set up with this transport**. Studytomy Portal
    calls `POST /domains` and then shows *their* records and *their* verification
    state.
 
 Resend mints its own DKIM key under its own selector, neither of which is
-knowable before the domain exists there. Earlier versions of MailySend printed a
+knowable before the domain exists there. Earlier versions of Studytomy Portal printed a
 row whose value was the literal text *"add the DKIM value shown in your Resend
 dashboard"* — unverifiable by construction. It is gone.
+
+## Microsoft Graph / Microsoft 365
+
+Graph uses Microsoft Entra application authentication and sends through an
+existing Exchange Online mailbox. Configure the tenant, application, client
+secret, and exact sender allowlist at **Settings → Transports**. Restrict the
+application with Exchange Application RBAC to only those mailboxes, then verify
+the scope with Microsoft's authorization test before sending.
+
+Select **Microsoft Graph / Microsoft 365** as the domain transport. Studytomy
+Portal marks the domain as externally managed and does not invent DNS values,
+generate DKIM, create Cloudflare routing records, or change MX. Publish the
+SPF, DKIM, and DMARC values supplied by Microsoft 365; merge SPF into the
+existing record instead of adding another one. The setup and Exchange commands
+are in the [Microsoft Graph guide](MICROSOFT_GRAPH.md).
+
+Graph accepts messages up to a 4 MiB request and direct-send attachments under
+3 MiB. A `202 Accepted` response is recorded as accepted, not delivered. A
+network or server error after submission can be ambiguous, so the queue records
+`unknown` and does not retry or fail over that message. Microsoft Graph's
+tenant-wide governor also prevents mailbox rotation from bypassing rate,
+recipient, or concurrency limits.
 
 ## SMTP relay
 
@@ -125,7 +149,7 @@ row so it stays reversible.
 
 ## DKIM
 
-MailySend generates an RSA-2048 keypair per domain. The private half never
+Studytomy Portal generates an RSA-2048 keypair per domain. The private half never
 leaves the row and is not readable through the API. Signing is relaxed/relaxed,
 `rsa-sha256`, over WebCrypto, and only headers actually present in the message
 are listed in `h=` — listing an absent header is how a signature ends up

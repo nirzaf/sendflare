@@ -79,7 +79,7 @@ const isDev = process.env.NODE_ENV !== 'production'
  * Dev and build write to different directories on purpose.
  *
  * Vite's dev cache and the production bundle otherwise share `.vite` and
- * `dist`, which means a `pnpm build` while a dev server is running can serve
+ * `dist`, which means a `bun run build` while a dev server is running can serve
  * half-written chunks — and, worse, a deploy can pick up dev-transformed
  * modules. Keeping them apart makes "is this the dev tree or the build tree?"
  * unambiguous, which matters when the two are on the same box.

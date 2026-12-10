@@ -5,26 +5,26 @@
   "type": "module",
   "license": "MIT",
   "description": "Resend-compatible email platform that runs entirely on Cloudflare Workers.",
-  "packageManager": "pnpm@10.11.0",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "pnpm run build:cf",
-    "build:node": "pnpm -r --filter './packages/**' build && pnpm --filter @mailysend/app build:node",
-    "build:cf": "pnpm -r --filter './packages/**' build && pnpm --filter @mailysend/app build:cf && node scripts/emit-root-wrangler.mjs && node scripts/ensure-resources.mjs",
-    "start": "pnpm --filter @mailysend/app start",
-    "fonts": "tsx scripts/fetch-fonts.ts",
-    "dev": "pnpm --filter @mailysend/app dev",
-    "typecheck": "pnpm -r typecheck",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test",
+    "build": "bun run build:cf",
+    "build:node": "bun run --sequential --filter './packages/**' build && bun run --filter @mailysend/app build:node",
+    "build:cf": "bun run --sequential --filter './packages/**' build && bun run --filter @mailysend/app build:cf && node scripts/emit-root-wrangler.mjs && node scripts/ensure-resources.mjs",
+    "start": "bun run --filter @mailysend/app start",
+    "fonts": "bun run tsx scripts/fetch-fonts.ts",
+    "dev": "bun run --filter @mailysend/app dev",
+    "typecheck": "bun run --sequential --filter './apps/**' typecheck && bun run --sequential --filter './packages/**' typecheck && bun run --filter ./cli typecheck",
+    "verify": "bun run lint && bun run typecheck && bun run test",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "db:generate": "pnpm --filter @mailysend/db generate",
-    "provision": "tsx scripts/provision.ts",
-    "deploy:cf": "pnpm --filter @mailysend/app run deploy:cf && pnpm --filter @mailysend/track run deploy:cf",
+    "db:generate": "bun run --filter @mailysend/db generate",
+    "provision": "bun run tsx scripts/provision.ts",
+    "deploy:cf": "bun run --filter @mailysend/app deploy:cf && bun run --filter @mailysend/track deploy:cf",
     "verify:package": "node scripts/verify-package.mjs"
   },
   "devDependencies": {
@@ -32,9 +32,23 @@
     "@cloudflare/vitest-pool-workers": "^0.10.9",
     "@cloudflare/workers-types": "^5.20260908.1",
     "@types/node": "^26.5.0",
+    "drizzle-orm": "^0.45.2",
     "tsx": "^4.20.6",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4",
     "wrangler": "^4.130.0"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "cli",
+    "sdks/*",
+    "examples/*"
+  ],
+  "trustedDependencies": [
+    "@biomejs/biome",
+    "esbuild",
+    "sharp",
+    "workerd"
+  ]
 }

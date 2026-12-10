@@ -55,7 +55,7 @@ if you would rather be explicit.
 | | |
 |---|---|
 | 📤 **Transactional sending** | `POST /v1/emails`, batches of 100, scheduling 30 days out, idempotency keys, attachments, tags, typed errors |
-| 🔀 **Four transports, one API** | Cloudflare Email Service (default), Amazon SES v2, Resend, generic SMTP — deterministic routing, automatic failover, no vendor lock-in |
+| 🔀 **Five transports, one API** | Cloudflare Email Service (default), Amazon SES v2, Resend, generic SMTP, Microsoft Graph — deterministic routing, automatic failover where supported, no vendor lock-in |
 | 📣 **Marketing** | Audiences, contacts, custom properties, CSV import, live segments, broadcasts with A/B testing and holdouts, a preference centre |
 | 🔁 **Automations** | Visual step builder on Cloudflare Workflows — send, wait, branch, tag, webhook — in per-contact or cohort mode |
 | 📥 **Inbound** | Real mailboxes, MIME parsing, reply threading, full-text search, attachments streamed straight to R2 |
@@ -266,7 +266,7 @@ To do it yourself instead, from your own machine:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=...
-npx mailysend provision
+bunx mailysend provision
 ```
 
 That token needs `Queues:Edit`, plus `Workers Scripts:Edit`, `D1:Edit`, `Workers KV:Edit`
@@ -274,20 +274,16 @@ and `Workers R2:Edit` if you also deploy with it rather than from the button.
 `.github/workflows/deploy.yml` runs both steps on `workflow_dispatch` if you would rather
 it happened in CI.
 
-**The commands Cloudflare guesses now work.** They did not always: it proposes `pnpm deploy`,
-which never runs the script of that name because `deploy` is one of pnpm's own subcommands
-and the built-in always wins, and then a bare `npx wrangler deploy` from the repo root,
-where wrangler cannot tell which workspace package is the Worker. So no script here is
-called `deploy` any more, and `build:cf` ends by writing a root `wrangler.json` — a copy of
-the config Vite generates next to the bundle, with its paths rewritten, regenerated on
-every build and gitignored.
+`build:cf` ends by writing a root `wrangler.json` — a copy of the config Vite generates next
+to the bundle, with its paths rewritten, regenerated on every build and gitignored. Set the
+build and deploy commands explicitly so Workers Builds uses the intended Cloudflare target.
 
 To set them explicitly instead, under **Workers → your Worker → Settings → Builds**:
 
 | | |
 |---|---|
-| Build command | `pnpm run build:cf` |
-| Deploy command | `npx wrangler deploy -c apps/app/.output-cf/server/wrangler.json` |
+| Build command | `bun run build:cf` |
+| Deploy command | `bunx wrangler deploy -c apps/app/.output-cf/server/wrangler.json` |
 
 The `-c` matters: the Worker is built by Vite, and the wrangler config it deploys from is
 the one Vite generates next to the bundle, not the `apps/app/wrangler.jsonc` you edit.
@@ -298,8 +294,8 @@ the one Vite generates next to the bundle, not the `apps/app/wrangler.jsonc` you
 the Durable Objects. Same code, different driver.
 
 ```bash
-pnpm install
-pnpm build:node
+bun install
+bun run build:node
 PORT=8917 node apps/app/node-server.mjs
 ```
 
@@ -333,7 +329,7 @@ The guides, once it is up:
 <summary><b>Production: PM2 + nginx</b> (this is how the live demo runs)</summary>
 
 ```bash
-pnpm build:node
+bun run build:node
 pm2 start ecosystem.config.cjs
 pm2 save && pm2 startup
 ```
@@ -630,8 +626,8 @@ for the long form.
 | `MS_PUBLIC_URL` | learned from the first non-local request | Base URL for every link the app mints. Set it to pin the value, e.g. behind a proxy that rewrites the Host |
 | `MS_TRACKING_URL` | `MS_PUBLIC_URL` | Separate tracking domain, if you have one |
 | `MS_MODE` | `single` | `single` (self-hosted) or `saas` |
-| `MS_DATA_KEY` | `MS_SECRET` | Encrypts stored provider credentials |
-| `MS_DEFAULT_PROVIDER` | `cloudflare` | Fallback transport when nothing is configured |
+| `MS_DATA_KEY` | `MS_SECRET` for existing credentials | Encrypts stored provider credentials; Microsoft Graph requires a dedicated key of at least 32 characters |
+| `MS_DEFAULT_PROVIDER` | `cloudflare` | Fallback transport when nothing is configured; `microsoft_graph` fails closed if Graph is unavailable |
 | `MS_OWNER_EMAIL` | — | Optional and *restrictive*: it does not create an owner, it limits who may claim the instance at `/setup`. Not on the Cloudflare deploy form — set it with `wrangler secret put`. When set, the claim code is not asked for |
 | `MS_REQUIRE_CLAIM_CODE` | off | `1`, `true`, `yes`, `on` or `required` mints a claim code on first boot, prints it to the log and makes `/setup` ask for it. For a URL that is public before you reach `/setup` |
 | `MS_LANDING` | `app` in single mode | What `/` serves. `app` redirects to your dashboard (or `/setup` while unclaimed); `marketing` serves the public site, which is what `mailysend.com` runs |
@@ -639,6 +635,9 @@ for the long form.
 | `MS_ACCESS_AUD` | — | The Access application's AUD tag. Both are required for Access sign-in |
 | `EVENT_DETAIL` | `on` | `off` stops writing per-event rows and reconstructs timelines from R2 |
 | `PORT` / `MS_DATA_DIR` | `8917` / `./.data` | Node deployments only |
+
+Microsoft Graph environment settings and mailbox-scoped Exchange setup are documented
+in [docs/MICROSOFT_GRAPH.md](docs/MICROSOFT_GRAPH.md).
 
 Provider credentials set in the dashboard are stored as AES-GCM ciphertext and are never
 returned by the API. Environment variables are the fallback, which is what lets a fresh
@@ -649,11 +648,11 @@ deployment send on its very first request.
 ## Development
 
 ```bash
-pnpm install
-pnpm dev            # vite dev on :8917
-pnpm verify         # lint, typecheck and the suite — the same thing CI runs
-pnpm test           # 1,539 tests, ~19s
-pnpm --filter @mailysend/app preview   # wrangler dev, on Miniflare
+bun install
+bun run dev            # vite dev on :8917
+bun run verify         # lint, typecheck and the suite — the same thing CI runs
+bun run test           # 1,539 tests, ~19s
+bun run --filter @mailysend/app preview   # wrangler dev, on Miniflare
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rest: what the packages are, the one
@@ -671,7 +670,7 @@ no domain to disagree about; seeding first is the fix.
 
 ```bash
 node apps/app/node-server.mjs &
-KEY=ms_live_... pnpm exec tsx scripts/contract-check.mts
+KEY=ms_live_... bun run tsx scripts/contract-check.mts
 ```
 
 ---

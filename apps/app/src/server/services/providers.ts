@@ -1,11 +1,14 @@
+import { doName } from '@mailysend/core'
 import type { Sql } from '@mailysend/platform'
 import {
   CloudflareProvider,
+  MicrosoftGraphProvider,
   nodeConnect,
   type Provider,
   type ProviderEntry,
   ProviderRouter,
   ResendProvider,
+  SendError,
   SesProvider,
   SmtpProvider,
 } from '@mailysend/providers'
@@ -22,12 +25,34 @@ import type { Env } from '../env.ts'
  */
 
 export interface ProviderRow {
-  provider: 'cloudflare' | 'ses' | 'resend' | 'smtp'
+  provider: 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
   enabled: number | boolean
   priority: number
   weight: number
   credentials: string | null
   config: string | null
+}
+
+interface BuildOptions {
+  workspaceId?: string
+  sql?: Sql
+  /** Existing workspace Graph rows never fall back to deployment credentials. */
+  allowEnvironment?: boolean
+  /** Explicit test email calls use the tenant governor without a message row. */
+  markSubmissions?: boolean
+}
+
+const splitMailboxes = (value: unknown): string[] =>
+  typeof value === 'string'
+    ? value
+        .split(/[\n,;]+/)
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean)
+    : []
+
+const positiveLimit = (value: unknown, fallback: number, maximum: number): number => {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(maximum, Math.floor(parsed)) : fallback
 }
 
 let cachedConnect: Awaited<ReturnType<typeof nodeConnect>> | null = null
@@ -55,6 +80,7 @@ async function buildProvider(
   credentials: Record<string, string>,
   config: Record<string, unknown>,
   env: Env,
+  options: BuildOptions = {},
 ): Promise<Provider | null> {
   switch (name) {
     case 'cloudflare': {
@@ -113,6 +139,144 @@ async function buildProvider(
         connect: await resolveConnect(),
       })
     }
+
+    case 'microsoft_graph': {
+      const allowEnvironment = options.allowEnvironment ?? true
+      const tenantId =
+        credentials.tenant_id ?? (allowEnvironment ? env.MS_GRAPH_TENANT_ID : undefined)
+      const clientId =
+        credentials.client_id ?? (allowEnvironment ? env.MS_GRAPH_CLIENT_ID : undefined)
+      const clientSecret =
+        credentials.client_secret ?? (allowEnvironment ? env.MS_GRAPH_CLIENT_SECRET : undefined)
+      const senders = splitMailboxes(
+        config.authorized_senders ?? (allowEnvironment ? env.MS_GRAPH_SENDER_MAILBOXES : undefined),
+      )
+      if (!tenantId || !clientId || !clientSecret || senders.length === 0) return null
+
+      const sql = options.sql
+      const workspaceId = options.workspaceId ?? 'environment'
+      return new MicrosoftGraphProvider({
+        workspaceId,
+        tenantId,
+        clientId,
+        clientSecret,
+        authorizedSenders: senders,
+        maxRecipientsPerMessage: positiveLimit(
+          config.max_recipients_per_message ??
+            (allowEnvironment ? env.MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE : undefined),
+          50,
+          500,
+        ),
+        maxMessagesPerMinute: positiveLimit(
+          config.max_messages_per_minute ??
+            (allowEnvironment ? env.MS_GRAPH_MAX_MESSAGES_PER_MINUTE : undefined),
+          10,
+          30,
+        ),
+        maxRecipientsPerDay: positiveLimit(
+          config.max_recipients_per_day ??
+            (allowEnvironment ? env.MS_GRAPH_MAX_RECIPIENTS_PER_DAY : undefined),
+          5_000,
+          10_000,
+        ),
+        maxConcurrentRequests: positiveLimit(
+          config.max_concurrent_requests ??
+            (allowEnvironment ? env.MS_GRAPH_MAX_CONCURRENT_REQUESTS : undefined),
+          2,
+          20,
+        ),
+        ...(sql && options.workspaceId
+          ? {
+              onBeforeSubmit: async (emailId, id, mailbox, recipientCount) => {
+                const governor = env.SENDING_DOMAIN.get(
+                  doName('SendingDomain', id, `microsoft-graph:${tenantId}`),
+                )
+                const reservation = await governor.reserveGraph({
+                  reservationId: emailId,
+                  mailbox,
+                  recipients: recipientCount,
+                  limits: {
+                    maxMessagesPerMinute: positiveLimit(
+                      config.max_messages_per_minute ??
+                        (allowEnvironment ? env.MS_GRAPH_MAX_MESSAGES_PER_MINUTE : undefined),
+                      10,
+                      30,
+                    ),
+                    maxRecipientsPerMessage: positiveLimit(
+                      config.max_recipients_per_message ??
+                        (allowEnvironment ? env.MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE : undefined),
+                      50,
+                      500,
+                    ),
+                    maxRecipientsPerDay: positiveLimit(
+                      config.max_recipients_per_day ??
+                        (allowEnvironment ? env.MS_GRAPH_MAX_RECIPIENTS_PER_DAY : undefined),
+                      5_000,
+                      10_000,
+                    ),
+                    maxConcurrentRequests: positiveLimit(
+                      config.max_concurrent_requests ??
+                        (allowEnvironment ? env.MS_GRAPH_MAX_CONCURRENT_REQUESTS : undefined),
+                      2,
+                      20,
+                    ),
+                  },
+                })
+                if (!reservation.granted) {
+                  throw new SendError(
+                    'throttled',
+                    'microsoft_graph',
+                    `Microsoft Graph tenant governor deferred this send (${reservation.reason ?? 'capacity'}).`,
+                    { retryAfterSeconds: Math.max(1, Math.ceil(reservation.retryAfterMs / 1000)) },
+                  )
+                }
+
+                if (options.markSubmissions !== false) {
+                  try {
+                    const result = await sql
+                      .prepare(
+                        `UPDATE messages
+                            SET provider = 'microsoft_graph', submission_started_at = ?
+                          WHERE id = ? AND workspace_id = ? AND state_rank = 20
+                            AND lease_until IS NOT NULL AND submission_started_at IS NULL`,
+                      )
+                      .bind(new Date().toISOString(), emailId, id)
+                      .run()
+                    if (result.meta.changes === 1) return
+                    await governor.completeGraph(emailId, 'rejected')
+                    throw new Error('The send lease or submission state changed before Graph send.')
+                  } catch (error) {
+                    await governor.completeGraph(emailId, 'rejected').catch(() => {})
+                    throw error
+                  }
+                }
+              },
+              ...(options.markSubmissions === false
+                ? {}
+                : {
+                    onConfirmedRejection: async (emailId, id) => {
+                      const result = await sql
+                        .prepare(
+                          `UPDATE messages SET submission_started_at = NULL
+                            WHERE id = ? AND workspace_id = ? AND provider = 'microsoft_graph'
+                              AND state_rank = 20 AND submission_started_at IS NOT NULL`,
+                        )
+                        .bind(emailId, id)
+                        .run()
+                      if (result.meta.changes !== 1) {
+                        throw new Error('The Graph submission marker was not available to clear.')
+                      }
+                    },
+                  }),
+              onRequestOutcome: async (emailId, id, outcome) => {
+                await env.SENDING_DOMAIN.get(
+                  doName('SendingDomain', id, `microsoft-graph:${tenantId}`),
+                ).completeGraph(emailId, outcome)
+              },
+            }
+          : {}),
+      })
+    }
   }
 }
 
@@ -139,7 +303,12 @@ export async function buildProviderFor(
 
   const credentials = row?.credentials ? await decryptCredentials(row.credentials, env) : {}
   const config = row?.config ? (JSON.parse(row.config) as Record<string, unknown>) : {}
-  return buildProvider(name, credentials, config, env)
+  return buildProvider(name, credentials, config, env, {
+    allowEnvironment: !row,
+    workspaceId,
+    sql,
+    markSubmissions: false,
+  })
 }
 
 /**
@@ -159,6 +328,14 @@ export function recordsOnlyProvider(name: ProviderRow['provider']): Provider | n
   switch (name) {
     case 'cloudflare':
       return new CloudflareProvider({})
+    case 'microsoft_graph':
+      return new MicrosoftGraphProvider({
+        workspaceId: '',
+        tenantId: '',
+        clientId: '',
+        clientSecret: '',
+        authorizedSenders: [],
+      })
     default:
       return null
   }
@@ -173,6 +350,9 @@ export function recordsOnlyProvider(name: ProviderRow['provider']): Provider | n
  * silent one.
  */
 export function fallbackOrder(env: Env): ProviderRow['provider'][] {
+  // An explicit Graph default is a pin: a missing or invalid Graph setup must
+  // fail closed instead of sending through a different provider.
+  if (env.MS_DEFAULT_PROVIDER === 'microsoft_graph') return ['microsoft_graph']
   return [
     ...new Set<ProviderRow['provider']>([
       env.MS_DEFAULT_PROVIDER ?? 'cloudflare',
@@ -180,6 +360,7 @@ export function fallbackOrder(env: Env): ProviderRow['provider'][] {
       'ses',
       'resend',
       'smtp',
+      'microsoft_graph',
     ]),
   ]
 }
@@ -203,27 +384,44 @@ export async function buildRouter(
   const { results } = await sql
     .prepare(
       `SELECT provider, enabled, priority, weight, credentials, config
-         FROM provider_configs WHERE workspace_id = ? AND enabled = 1 ORDER BY priority`,
+         FROM provider_configs WHERE workspace_id = ? ORDER BY priority`,
     )
     .bind(workspaceId)
     .all<ProviderRow>()
 
   const entries: ProviderEntry[] = []
   for (const row of results) {
+    if (!row.enabled) continue
     const credentials = row.credentials ? await decryptCredentials(row.credentials, env) : {}
     const config = row.config ? (JSON.parse(row.config) as Record<string, unknown>) : {}
-    const provider = await buildProvider(row.provider, credentials, config, env)
+    const provider = await buildProvider(row.provider, credentials, config, env, {
+      workspaceId,
+      sql,
+      markSubmissions: true,
+      allowEnvironment: false,
+    })
     if (provider) {
       entries.push({ provider, priority: row.priority, weight: row.weight, enabled: true })
+    } else if (row.provider === 'microsoft_graph') {
+      throw new SendError(
+        'auth',
+        'microsoft_graph',
+        'Microsoft Graph is enabled but its workspace credentials or authorized sender list are incomplete or unreadable.',
+      )
     }
   }
 
-  if (entries.length === 0) {
+  if (entries.length === 0 && results.length === 0) {
     // Nothing configured. Fall back to whatever the environment offers, in the
     // order the product recommends, so a fresh deployment can send on first run.
     let priority = 10
     for (const name of fallbackOrder(env)) {
-      const provider = await buildProvider(name, {}, {}, env)
+      const provider = await buildProvider(name, {}, {}, env, {
+        workspaceId,
+        sql,
+        markSubmissions: true,
+        allowEnvironment: true,
+      })
       if (provider) {
         entries.push({ provider, priority, weight: 100, enabled: true })
         priority += 10

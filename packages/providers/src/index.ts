@@ -5,6 +5,12 @@ export {
   type CloudflareProviderConfig,
   type SendEmailBinding,
 } from './adapters/cloudflare.ts'
+export {
+  type GraphGovernorLimits,
+  MICROSOFT_GRAPH_LIMITS,
+  MicrosoftGraphProvider,
+  type MicrosoftGraphProviderConfig,
+} from './adapters/microsoft-graph.ts'
 export { RESEND_LIMITS, ResendProvider, type ResendProviderConfig } from './adapters/resend.ts'
 export { SES_LIMITS, SesProvider, type SesProviderConfig } from './adapters/ses.ts'
 export { nodeConnect, SMTP_LIMITS, SmtpProvider, type SmtpProviderConfig } from './adapters/smtp.ts'

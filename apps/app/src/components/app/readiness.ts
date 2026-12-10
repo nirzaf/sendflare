@@ -50,7 +50,7 @@ export interface Track {
   /** The single next action, in the imperative, or null when there is none. */
   action: string | null
   /** Who performs it — this app, the transport's dashboard, or the DNS zone. */
-  actor: 'you-here' | 'cloudflare' | 'your-dns' | 'nobody'
+  actor: 'you-here' | 'cloudflare' | 'your-dns' | 'microsoft-365' | 'nobody'
   steps: Step[]
 }
 
@@ -89,6 +89,36 @@ export function deriveSending(domain: DomainRecord): Track {
     state,
     detail,
   })
+
+  if (domain.provider === 'microsoft_graph') {
+    return {
+      badge: 'external',
+      headline: 'Microsoft 365 manages this sender domain’s DNS',
+      action: 'Review SPF, DKIM and DMARC in Microsoft 365',
+      actor: 'microsoft-365',
+      steps: [
+        step('bound', 'Transport chosen', 'done', 'Sends through Microsoft Graph.'),
+        step(
+          'published',
+          'DNS ownership',
+          'done',
+          'The DNS records are managed by your Microsoft 365 tenant.',
+        ),
+        step(
+          'resolving',
+          'Records resolve',
+          'unknowable',
+          'Studytomy Portal does not generate or verify these tenant-specific records.',
+        ),
+        step(
+          'aligned',
+          'DKIM and SPF pass',
+          'unknowable',
+          'Use the values Microsoft 365 provides for this domain.',
+        ),
+      ],
+    }
+  }
 
   // S-A — nothing to publish yet. A record set of zero is not a domain that
   // failed a check; it is a domain nobody has computed records for.

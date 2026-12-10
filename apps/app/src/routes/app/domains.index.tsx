@@ -224,6 +224,7 @@ const AddDomainWizard = ({
    */
   const records = domain?.records ?? []
   const managed = records.length > 0 && records.every((record) => record.origin === 'observe')
+  const microsoftGraph = domain?.provider === 'microsoft_graph'
 
   const submitName = () => {
     const candidate = name.trim().toLowerCase()
@@ -310,7 +311,22 @@ const AddDomainWizard = ({
               so the hand-off is the affordance and the records fold away
               beneath it as "what we will check".
             */}
-            {managed && identity?.external ? (
+            {microsoftGraph ? (
+              <Callout variant="info" title="Microsoft 365 manages sender DNS">
+                Merge <code>include:spf.protection.outlook.com</code> into the existing SPF record;
+                keep one SPF record only. Copy DKIM CNAME values from your tenant and set the DMARC
+                policy your organization requires. Studytomy Portal does not invent tenant-specific
+                DNS values or change MX records.{' '}
+                <a
+                  className="text-accent underline-offset-2 hover:underline"
+                  href="https://learn.microsoft.com/microsoft-365/admin/setup/add-domain"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Microsoft 365 domain setup →
+                </a>
+              </Callout>
+            ) : managed && identity?.external ? (
               <Handoff
                 title={`${transportLabel(domain.provider)} sets ${domain.name} up for you`}
                 body={
@@ -374,12 +390,14 @@ const AddDomainWizard = ({
                 </>
               ) : null}
               <span>
-                Sends through <strong>{transportLabel(domain.provider)}</strong>, which is what the
-                records below are for.
+                Sends through <strong>{transportLabel(domain.provider)}</strong>
+                {microsoftGraph
+                  ? ', whose tenant-specific DNS is managed separately.'
+                  : ', which is what the records below are for.'}
               </span>
             </p>
 
-            {managed ? (
+            {microsoftGraph ? null : managed ? (
               <details className="rounded-code border border-line bg-paper p-3">
                 <summary className="cursor-pointer list-none text-[13.5px] font-semibold text-muted hover:text-ink">
                   Records we will check ({records.length})
@@ -428,7 +446,11 @@ const AddDomainWizard = ({
             // nobody adds by hand. The table's own Check records is the single
             // verify control; this one only advances.
             <Button onClick={() => setStep(2)}>
-              {managed ? 'Continue' : "I've added the records"}
+              {microsoftGraph
+                ? 'Continue to Microsoft 365'
+                : managed
+                  ? 'Continue'
+                  : "I've added the records"}
             </Button>
           ) : (
             <>

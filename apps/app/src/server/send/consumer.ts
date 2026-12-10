@@ -54,9 +54,10 @@ export async function consumeSend(batch: QueueBatch<SendJob>, env: Env): Promise
       await handleOne(message.body, env)
       message.ack()
     } catch (err) {
-      const transient = err instanceof SendError && err.kind !== 'permanent' && err.kind !== 'auth'
+      const transient =
+        err instanceof SendError && (err.kind === 'transient' || err.kind === 'throttled')
       if (transient && message.attempts < 5) {
-        const delaySeconds = Math.min(2 ** message.attempts * 10, 900)
+        const delaySeconds = Math.min(err.retryAfterSeconds ?? 2 ** message.attempts * 10, 43_200)
         console.warn(
           `[send] ${message.body.email_id} attempt ${message.attempts} failed, retrying in ${delaySeconds}s: ${
             err instanceof Error ? err.message : String(err)
@@ -96,7 +97,8 @@ export async function deliverNow(
     await handleOne(job, env)
     return { delivered: true, retryable: false }
   } catch (err) {
-    const transient = err instanceof SendError && err.kind !== 'permanent' && err.kind !== 'auth'
+    const transient =
+      err instanceof SendError && (err.kind === 'transient' || err.kind === 'throttled')
     if (transient) {
       console.warn(`[send] ${job.email_id} could not be delivered inline: ${describe(err)}`)
       return { delivered: false, retryable: true, error: describe(err) }
@@ -152,6 +154,30 @@ export async function reclaimStuckSends(env: Env, workspaceId: string): Promise<
       .bind(row.id, workspaceId, grace)
       .run()
     if (taken.meta.changes === 0) continue
+
+    const submission = await sql
+      .prepare(
+        `SELECT provider, submission_started_at FROM messages WHERE id = ? AND workspace_id = ?`,
+      )
+      .bind(row.id, workspaceId)
+      .first<{ provider: string | null; submission_started_at: string | null }>()
+    if (submission?.provider === 'microsoft_graph' && submission.submission_started_at) {
+      await markFailed(
+        env,
+        {
+          kind: 'spooled',
+          email_id: row.id,
+          workspace_id: workspaceId,
+          key: r2Key.spool(workspaceId, row.id),
+        },
+        new SendError(
+          'unknown',
+          'microsoft_graph',
+          'The worker stopped after Microsoft Graph submission began. Exchange may have accepted the message, so it was not submitted again.',
+        ),
+      )
+      continue
+    }
 
     const key = r2Key.spool(workspaceId, row.id)
     const spooled = await env.BUCKET.get(key)
@@ -223,25 +249,28 @@ async function attempt(job: SendJob, env: Env, sql: Sql): Promise<void> {
   const envelope = await loadEnvelope(job, env)
   if (!envelope)
     throw new SendError('permanent', 'cloudflare', 'send envelope is missing from the spool')
+  const priorSubmission = await sql
+    .prepare(
+      `SELECT provider, submission_started_at FROM messages WHERE id = ? AND workspace_id = ?`,
+    )
+    .bind(job.email_id, job.workspace_id)
+    .first<{ provider: string | null; submission_started_at: string | null }>()
+  if (priorSubmission?.provider === 'microsoft_graph' && priorSubmission.submission_started_at) {
+    throw new SendError(
+      'unknown',
+      'microsoft_graph',
+      'A previous Microsoft Graph submission has no recorded outcome. It was not submitted again.',
+    )
+  }
+  if (envelope.request.expires_at && Date.parse(envelope.request.expires_at) <= Date.now()) {
+    throw new SendError(
+      'permanent',
+      envelope.provider ?? 'cloudflare',
+      'This message expired before it was sent.',
+    )
+  }
 
   const outbound = await buildOutbound(envelope, env, sql)
-
-  // --- governor ------------------------------------------------------------
-  // The daily quota on Cloudflare's transport is unpublished and ramps with
-  // reputation, so the actor learns it rather than being told. Asking before
-  // sending turns a first big send into a slow one instead of thousands of
-  // rejections and a reputation hit.
-  const governor = env.SENDING_DOMAIN.get(
-    doName('SendingDomain', job.workspace_id, envelope.domain.name),
-  )
-  const pinned = envelope.provider ?? 'cloudflare'
-  const reservation = await governor.reserve(outbound.to.length, pinned)
-  if (reservation.granted < outbound.to.length) {
-    const reason: keyof typeof RESERVATION_REASON = reservation.reason ?? 'rate'
-    throw new SendError('throttled', pinned, RESERVATION_REASON[reason], {
-      retryAfterSeconds: Math.ceil(reservation.retryAfterMs / 1000) || 300,
-    })
-  }
 
   // --- send ----------------------------------------------------------------
   // Test mode is settled before any transport is built. A brand-new instance has
@@ -280,15 +309,6 @@ async function attempt(job: SendJob, env: Env, sql: Sql): Promise<void> {
     )
   }
 
-  /**
-   * A pin the router cannot satisfy, named.
-   *
-   * `select()` returns `null` for an unsatisfiable pin, so `send` fell through
-   * to "No sending provider is configured" — a lie when three transports are
-   * configured and the domain is bound to a fourth. Checked here rather than in
-   * the router because only this layer knows the pin came from a domain binding
-   * and can say which domain to go and look at.
-   */
   if (envelope.provider && !router.providers.some((p) => p.name === envelope.provider)) {
     throw new SendError(
       'permanent',
@@ -300,15 +320,50 @@ async function attempt(job: SendJob, env: Env, sql: Sql): Promise<void> {
         'authorise that transport and no other.',
     )
   }
+  const selectedProvider = router.select(
+    job.email_id,
+    envelope.provider ? { pin: envelope.provider } : {},
+  )
+  if (!selectedProvider) {
+    throw new SendError(
+      'permanent',
+      envelope.provider ?? 'cloudflare',
+      'No sending provider is available for this message.',
+    )
+  }
+
+  // --- governor ------------------------------------------------------------
+  // The daily quota on Cloudflare's transport is unpublished and ramps with
+  // reputation, so the actor learns it rather than being told. Asking before
+  // sending turns a first big send into a slow one instead of thousands of
+  // rejections and a reputation hit. Graph has its tenant-level reservation
+  // inside the adapter, immediately before its marked POST.
+  const governor = env.SENDING_DOMAIN.get(
+    doName('SendingDomain', job.workspace_id, envelope.domain.name),
+  )
+  const pinned = selectedProvider.name
+  const recipientCount =
+    outbound.to.length + (outbound.cc?.length ?? 0) + (outbound.bcc?.length ?? 0)
+  if (selectedProvider.name !== 'microsoft_graph') {
+    const reservation = await governor.reserve(recipientCount, pinned)
+    if (reservation.granted < recipientCount) {
+      const reason: keyof typeof RESERVATION_REASON = reservation.reason ?? 'rate'
+      throw new SendError('throttled', pinned, RESERVATION_REASON[reason], {
+        retryAfterSeconds: Math.ceil(reservation.retryAfterMs / 1000) || 300,
+      })
+    }
+  }
 
   try {
     const result = await router.send(outbound, envelope.provider ? { pin: envelope.provider } : {})
     await recordSent(sql, env, envelope, result)
-    await governor.recordSuccess(result.provider)
+    if (result.provider !== 'microsoft_graph') await governor.recordSuccess(result.provider)
   } catch (err) {
     if (err instanceof SendError) {
-      if (err.kind === 'throttled') await governor.recordQuotaExceeded(err.provider)
-      else if (err.kind !== 'permanent') await governor.recordFailure(err.provider)
+      if (err.provider !== 'microsoft_graph') {
+        if (err.kind === 'throttled') await governor.recordQuotaExceeded(err.provider)
+        else if (err.kind !== 'permanent') await governor.recordFailure(err.provider)
+      }
       if (err.kind === 'suppressed') {
         // Cloudflare keeps its own suppression list that we cannot read. The
         // only signal is this failure, so mirror it inward — otherwise every
@@ -450,6 +505,7 @@ async function buildOutbound(
   return {
     emailId: envelope.email_id,
     workspaceId: envelope.workspace_id,
+    ...(request.expires_at ? { expiresAt: request.expires_at } : {}),
     from,
     to: recipients,
     ...(request.cc ? { cc: parseAddresses(request.cc) } : {}),
@@ -524,7 +580,7 @@ async function recordSent(
     .prepare(
       `UPDATE messages
           SET status = 'sent', state_rank = 30, provider = ?, provider_message_id = ?,
-              sent_at = ?, smtp_response = ?, lease_until = NULL
+              sent_at = ?, smtp_response = ?, lease_until = NULL, submission_started_at = NULL
         WHERE id = ? AND workspace_id = ? AND state_rank < 30`,
     )
     .bind(
@@ -539,36 +595,51 @@ async function recordSent(
 
   // The reading pane shows a sent message's delivery state inline, which is the
   // one thing a mail client cannot do. It reads this column.
-  await updateOutboundStatus(sql, envelope.workspace_id, envelope.email_id, 'sent')
+  await updateOutboundStatus(sql, envelope.workspace_id, envelope.email_id, 'sent').catch((err) => {
+    console.warn(
+      `[send] ${envelope.email_id} was accepted but its inbox status could not be updated`,
+      err,
+    )
+  })
 
   // One event per recipient: `delivered` is per-recipient downstream, so if
   // `sent` were per-message the two would not line up in the timeline.
   const recipients = envelope.request.to
-  await env.EVENTS_QUEUE.send({
-    source: 'normalized',
-    events: await Promise.all(
-      recipients.map(async (recipient) => ({
-        event_id: await eventId({
-          provider: result.provider,
-          providerMessageId: result.providerMessageId,
+  try {
+    await env.EVENTS_QUEUE.send({
+      source: 'normalized',
+      events: await Promise.all(
+        recipients.map(async (recipient) => ({
+          event_id: await eventId({
+            provider: result.provider,
+            providerMessageId: result.providerMessageId,
+            internalId: envelope.email_id,
+            type: 'sent' as const,
+            recipient,
+            occurredAt: sentAt,
+          }),
+          workspace_id: envelope.workspace_id,
+          email_id: envelope.email_id,
           type: 'sent' as const,
           recipient,
-          occurredAt: sentAt,
-        }),
-        workspace_id: envelope.workspace_id,
-        email_id: envelope.email_id,
-        type: 'sent' as const,
-        recipient,
-        occurred_at: sentAt,
-        provider: result.provider,
-        provider_message_id: result.providerMessageId,
-        smtp_response: result.smtpResponse ?? null,
-        broadcast_id: envelope.broadcast_id ?? null,
-        automation_id: envelope.automation_id ?? null,
-        contact_id: envelope.contact_id ?? null,
-      })),
-    ),
-  })
+          occurred_at: sentAt,
+          provider: result.provider,
+          provider_message_id: result.providerMessageId,
+          smtp_response: result.smtpResponse ?? null,
+          broadcast_id: envelope.broadcast_id ?? null,
+          automation_id: envelope.automation_id ?? null,
+          contact_id: envelope.contact_id ?? null,
+        })),
+      ),
+    })
+  } catch (err) {
+    // The provider already accepted the send and the main message row is
+    // durable. An event queue outage must not turn this into a second POST.
+    console.warn(
+      `[send] ${envelope.email_id} was accepted but its sent event could not be queued`,
+      err,
+    )
+  }
 }
 
 async function mirrorSuppression(
@@ -618,42 +689,47 @@ async function markFailed(env: Env, job: SendJob, err: unknown): Promise<void> {
   // refused by it read as `unassigned` — indistinguishable from one that never
   // got as far as routing, which is precisely the distinction a reader needs.
   const failedProvider = err instanceof SendError ? err.provider : null
+  const unknown = kind === 'unknown'
+  const status = unknown ? 'unknown' : 'failed'
+  const rank = unknown ? 97 : 96
   await sql
     .prepare(
       `UPDATE messages
-          SET status = 'failed', state_rank = 96, error_message = ?,
+          SET status = ?, state_rank = ?, error_message = ?,
               provider = COALESCE(provider, ?), lease_until = NULL
-        WHERE id = ? AND workspace_id = ? AND state_rank < 96`,
+        WHERE id = ? AND workspace_id = ? AND state_rank < ?`,
     )
-    .bind(`${kind}: ${message}`, failedProvider, job.email_id, job.workspace_id)
+    .bind(status, rank, `${kind}: ${message}`, failedProvider, job.email_id, job.workspace_id, rank)
     .run()
 
-  await updateOutboundStatus(sql, job.workspace_id, job.email_id, 'failed').catch(() => {})
+  await updateOutboundStatus(sql, job.workspace_id, job.email_id, status).catch(() => {})
 
   const occurredAt = new Date().toISOString()
   const provider = err instanceof SendError ? err.provider : 'internal'
-  await env.EVENTS_QUEUE.send({
-    source: 'normalized',
-    events: [
-      {
-        event_id: await eventId({
-          provider,
-          providerMessageId: null,
-          type: 'failed',
+  if (!unknown) {
+    await env.EVENTS_QUEUE.send({
+      source: 'normalized',
+      events: [
+        {
+          event_id: await eventId({
+            provider,
+            providerMessageId: null,
+            type: 'failed',
+            recipient: job.email_id,
+            occurredAt,
+          }),
+          workspace_id: job.workspace_id ?? DEFAULT_WORKSPACE,
+          email_id: job.email_id,
+          type: 'failed' as const,
           recipient: job.email_id,
-          occurredAt,
-        }),
-        workspace_id: job.workspace_id ?? DEFAULT_WORKSPACE,
-        email_id: job.email_id,
-        type: 'failed' as const,
-        recipient: job.email_id,
-        occurred_at: occurredAt,
-        provider,
-        provider_message_id: null,
-        diagnostic: message.slice(0, 2000),
-      },
-    ],
-  })
+          occurred_at: occurredAt,
+          provider,
+          provider_message_id: null,
+          diagnostic: message.slice(0, 2000),
+        },
+      ],
+    })
+  }
 
   // The failure has to reach a human somewhere other than a row in `messages`.
   // A first send that fails during setup, or a sign-in code that never arrives,

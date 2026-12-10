@@ -100,6 +100,7 @@ export type EmailStatus =
   | 'complained'
   | 'bounced'
   | 'failed'
+  | 'unknown'
 
 export type EmailEventType =
   | 'email.sent'
@@ -113,7 +114,7 @@ export type EmailEventType =
   | 'email.scheduled'
   | 'email.canceled'
 
-export type ProviderName = 'cloudflare' | 'ses' | 'resend' | 'smtp'
+export type ProviderName = 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
 
 export interface SendEmailRequest {
   from: EmailAddress
@@ -142,6 +143,8 @@ export interface SendEmailRequest {
   tags?: Tag[]
   /** ISO-8601, or natural language: `in 1 min`, `tomorrow at 9am`. */
   scheduled_at?: string
+  /** Do not submit the message after this ISO-8601 timestamp. */
+  expires_at?: string
 
   /** Render a stored template instead of supplying a body. */
   template_id?: string
@@ -214,7 +217,13 @@ export interface ListEmailsParams extends PaginationParams {
 // Domains
 // ---------------------------------------------------------------------------
 
-export type DomainStatus = 'not_started' | 'pending' | 'verified' | 'failed' | 'temporary_failure'
+export type DomainStatus =
+  | 'not_started'
+  | 'pending'
+  | 'verified'
+  | 'failed'
+  | 'temporary_failure'
+  | 'external'
 
 export interface DnsRecord {
   record: 'TXT' | 'MX' | 'CNAME'

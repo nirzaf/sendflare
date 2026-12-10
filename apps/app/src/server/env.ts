@@ -17,9 +17,18 @@ export interface Env {
   MS_TRACKING_URL?: string
   /** Signs tracking tokens, reply tokens and unsubscribe links. */
   MS_SECRET: string
-  /** Encrypts provider credentials at rest. */
+  /** Dedicated production key for encrypting provider credentials at rest. */
   MS_DATA_KEY?: string
-  MS_DEFAULT_PROVIDER?: 'cloudflare' | 'ses' | 'resend' | 'smtp'
+  MS_DEFAULT_PROVIDER?: 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
+  /** Optional deployment-level Microsoft Graph credentials for a single-workspace installation. */
+  MS_GRAPH_TENANT_ID?: string
+  MS_GRAPH_CLIENT_ID?: string
+  MS_GRAPH_CLIENT_SECRET?: string
+  MS_GRAPH_SENDER_MAILBOXES?: string
+  MS_GRAPH_MAX_MESSAGES_PER_MINUTE?: string
+  MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE?: string
+  MS_GRAPH_MAX_RECIPIENTS_PER_DAY?: string
+  MS_GRAPH_MAX_CONCURRENT_REQUESTS?: string
   MS_LOG_LEVEL?: 'debug' | 'info' | 'warn' | 'error'
   /**
    * The dashboard owner. Their first sign-in is what turns a fresh deployment

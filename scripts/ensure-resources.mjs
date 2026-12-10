@@ -22,7 +22,7 @@
  * empty the one list that must never be lost.
  *
  * It runs only inside Workers Builds (`WORKERS_CI=1`) or when you set
- * `MS_ENSURE_RESOURCES=1`. A local `pnpm run build:cf` must never create things
+ * `MS_ENSURE_RESOURCES=1`. A local `bun run build:cf` must never create things
  * in somebody's account as a side effect of building.
  *
  * If the build token cannot create a resource, this does not fail the build.
@@ -55,7 +55,7 @@ if (!process.env.WORKERS_CI && process.env.MS_ENSURE_RESOURCES !== '1') {
 }
 
 const wrangler = async (args) => {
-  const { stdout } = await execFileAsync('npx', ['wrangler', ...args], {
+  const { stdout } = await execFileAsync('bunx', ['wrangler', ...args], {
     cwd: root,
     maxBuffer: 16 * 1024 * 1024,
   })
@@ -63,12 +63,8 @@ const wrangler = async (args) => {
 }
 
 /**
- * The failure, not the npm preamble.
- *
- * `npx` prints its own warnings about this repo's pnpm settings on every
- * invocation, and they are long enough to fill 240 characters on their own —
- * so every diagnostic here read "npm warn Unknown project config…" and the
- * actual Cloudflare error was truncated away entirely.
+ * Keep the Cloudflare failure at the front of the diagnostic if the command
+ * also writes a package-manager banner to stderr.
  */
 const short = (error) => {
   const text = `${error?.stderr ?? ''}${error?.stdout ?? ''}` || String(error?.message ?? error)

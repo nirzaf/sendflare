@@ -13,12 +13,14 @@ import type { ParsedAddress } from '@mailysend/core'
  * Nothing Cloudflare-specific may appear above this file.
  */
 
-export type ProviderName = 'cloudflare' | 'ses' | 'resend' | 'smtp'
+export type ProviderName = 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
 
 export interface OutboundMessage {
   /** Our id, minted before any provider is called. Stamped into Message-ID. */
   emailId: string
   workspaceId: string
+  /** Optional hard send deadline, checked immediately before transport submission. */
+  expiresAt?: string
   from: ParsedAddress
   to: ParsedAddress[]
   cc?: ParsedAddress[]
@@ -99,7 +101,10 @@ export class SendError extends Error {
 
   /** Only these may be retried on a *different* provider. */
   get canFailover(): boolean {
-    return this.kind === 'transient' || this.kind === 'throttled'
+    return (
+      this.provider !== 'microsoft_graph' &&
+      (this.kind === 'transient' || this.kind === 'throttled')
+    )
   }
 }
 
@@ -118,6 +123,8 @@ export interface ProviderLimits {
 export interface Provider {
   readonly name: ProviderName
   readonly limits: ProviderLimits
+  /** Providers that can validate a sender locally expose this before enqueue. */
+  authorizeSender?(address: string): boolean
   /**
    * Whether this provider reports delivery events back to us. Cloudflare does
    * via Queues subscriptions; SES via SNS; Resend via webhooks; raw SMTP does

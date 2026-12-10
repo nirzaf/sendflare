@@ -12,6 +12,7 @@ import {
 } from '@mailysend/core'
 import type { Ctx } from '../context.ts'
 import { normalizeSubject, snippetOf, writeMailMessage } from '../services/mail.ts'
+import { buildRouter } from '../services/providers.ts'
 import { type Envelope, INLINE_LIMIT, type SendJob } from './envelope.ts'
 
 /**
@@ -50,7 +51,11 @@ interface DomainRow {
 }
 
 /** Resolve and cache the sending domain for a `from` address. */
-async function resolveDomain(ctx: Ctx, fromAddress: string): Promise<DomainRow> {
+async function resolveDomain(
+  ctx: Ctx,
+  fromAddress: string,
+  requestedProvider?: string,
+): Promise<DomainRow> {
   const parsed = parseAddress(fromAddress)
   if (!parsed) throw apiError('invalid_from_address', { param: 'from' })
   const domain = parsed.address.split('@')[1]?.toLowerCase()
@@ -80,7 +85,8 @@ async function resolveDomain(ctx: Ctx, fromAddress: string): Promise<DomainRow> 
       param: 'from',
     })
   }
-  if (row.status !== 'verified' && ctx.actor.environment === 'live') {
+  const graphSetup = requestedProvider === 'microsoft_graph' || row.provider === 'microsoft_graph'
+  if (row.status !== 'verified' && ctx.actor.environment === 'live' && !graphSetup) {
     throw apiError('domain_not_verified', {
       message: `\`${row.name}\` is registered but not verified yet. Publish its DNS records, then press Verify.`,
       param: 'from',
@@ -182,14 +188,13 @@ export async function acceptEmail(
     if ('replay' in reservation) return reservation.replay as AcceptResult
   }
 
-  const domain = await resolveDomain(ctx, request.from)
+  const domain = await resolveDomain(ctx, request.from, request.provider)
 
   const to = parseAddresses(request.to)
   const cc = request.cc ? parseAddresses(request.cc) : []
   const bcc = request.bcc ? parseAddresses(request.bcc) : []
   const all = [...to, ...cc, ...bcc]
   if (all.length === 0) throw apiError('invalid_to_address', { param: 'to' })
-  if (all.length > 50) throw apiError('too_many_recipients', { param: 'to' })
 
   let suppressed: string[] = []
   if (!request.ignore_suppression) {
@@ -231,6 +236,61 @@ export async function acceptEmail(
   const createdAt = new Date().toISOString()
 
   const pinned = (request.provider ?? domain.provider ?? null) as Envelope['provider'] | null
+  const recipientLimit = ctx.actor.environment === 'test' ? 50 : 500
+  if (request.expires_at) {
+    const expiresAt = Date.parse(request.expires_at)
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw apiError('validation_error', {
+        message: '`expires_at` must be a future ISO 8601 timestamp.',
+        param: 'expires_at',
+      })
+    }
+    if (scheduledAtIso && expiresAt <= Date.parse(scheduledAtIso)) {
+      throw apiError('validation_error', {
+        message: '`expires_at` must be later than `scheduled_at`.',
+        param: 'expires_at',
+      })
+    }
+  }
+
+  if (ctx.actor.environment === 'live') {
+    let router: Awaited<ReturnType<typeof buildRouter>>
+    try {
+      router = await buildRouter(ctx.sql, ctx.workspace.id, ctx.env)
+    } catch (error) {
+      throw apiError('validation_error', {
+        message:
+          error instanceof Error ? error.message : 'The selected send transport is not configured.',
+      })
+    }
+    const selected = router.select(emailId, pinned ? { pin: pinned } : {})
+    if (
+      (pinned === 'microsoft_graph' ||
+        (!pinned && ctx.env.MS_DEFAULT_PROVIDER === 'microsoft_graph')) &&
+      !selected
+    ) {
+      throw apiError('validation_error', {
+        message: 'The selected Microsoft Graph transport is not configured for this workspace.',
+        param: 'provider',
+      })
+    }
+    const limit = selected?.limits.maxRecipients ?? 50
+    if (all.length > Math.min(limit, recipientLimit)) {
+      throw apiError('too_many_recipients', { param: 'to' })
+    }
+    if (
+      selected?.name === 'microsoft_graph' &&
+      !selected.authorizeSender?.(parseAddress(request.from)?.address ?? request.from)
+    ) {
+      throw apiError('invalid_from_address', {
+        message:
+          'The From mailbox is not in this workspace’s Microsoft Graph authorized sender list.',
+        param: 'from',
+      })
+    }
+  } else if (all.length > recipientLimit) {
+    throw apiError('too_many_recipients', { param: 'to' })
+  }
 
   const envelope: Envelope = {
     email_id: emailId,
@@ -371,8 +431,8 @@ async function insertMessage(
         `INSERT INTO messages (
            id, workspace_id, domain_id, from_address, to_addresses, cc_addresses, bcc_addresses,
            reply_to, subject, status, state_rank, environment, broadcast_id, automation_id,
-           contact_id, template_id, scheduled_at, size_bytes, created_at
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           contact_id, template_id, scheduled_at, expires_at, size_bytes, created_at
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         emailId,
@@ -392,6 +452,7 @@ async function insertMessage(
         envelope.contact_id ?? null,
         envelope.request.template_id ?? null,
         args.scheduledAt,
+        envelope.request.expires_at ?? null,
         args.sizeBytes,
         args.createdAt,
       ),

@@ -164,10 +164,18 @@ export const DOC_SECTIONS: DocSection[] = [
   {
     anchor: 'providers',
     group: 'PLATFORM',
-    navLabel: 'Providers: CF, SES, Resend',
-    headline: 'Providers: Cloudflare, Amazon SES, Resend',
+    navLabel: 'Providers: CF, SES, Resend, Graph',
+    headline: 'Providers: Cloudflare, Amazon SES, Resend, Microsoft Graph',
     description:
-      'Choose the wire that carries the mail per domain — Cloudflare Email Service, Amazon SES or Resend — with automatic failover.',
+      'Choose the wire that carries mail per domain: Cloudflare Email Service, Amazon SES, Resend, SMTP, or Microsoft Graph, with provider-specific DNS and failover behavior.',
+  },
+  {
+    anchor: 'microsoft-graph',
+    group: 'PLATFORM',
+    navLabel: 'Microsoft Graph',
+    headline: 'Microsoft Graph / Microsoft 365',
+    description:
+      'Send through Exchange Online with Microsoft Entra application authentication, mailbox-scoped authorization, encrypted credentials, tenant-wide limits, and safe handling of ambiguous outcomes.',
   },
   {
     anchor: 'smtp',

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
  * It did not, and that is why `sitemap.xml` never existed. `MS_PUBLIC_URL`
  * lives in a `.env` at the repository root, which the process manager loads at
  * *run* time via `--env-file-if-exists`; nothing put it in the shell during
- * `pnpm build:node`. So the sitemap host was always `undefined`, the sitemap
+ * `bun run build:node`. So the sitemap host was always `undefined`, the sitemap
  * was silently disabled, and `robots.txt` advertised a URL that returned 404
  * for the life of the site.
  *

@@ -1301,7 +1301,7 @@ const logPaths = () => ({
         ...RANGE,
         query('status', 'One status, or several comma separated.'),
         query('domain_id', 'A `dom_` id.'),
-        query('provider', 'cloudflare, ses, resend or smtp.'),
+        query('provider', 'cloudflare, ses, resend, smtp or microsoft_graph.'),
         query('recipient', 'An exact recipient address.'),
         query('tag_name', 'Tag name to filter on.'),
         query('tag_value', 'Tag value, with `tag_name`.'),

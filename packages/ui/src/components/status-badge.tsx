@@ -21,12 +21,14 @@ export type Status =
   | 'complained'
   | 'suppressed'
   | 'failed'
+  | 'unknown'
   | 'canceled'
   | 'draft'
   | 'paused'
   | 'active'
   | 'archived'
   | 'verified'
+  | 'external'
   | 'pending'
   | 'not_started'
   /** The check did not happen — distinct from failing it. */
@@ -54,12 +56,14 @@ export const statusToTone: Record<Status, StatusTone> = {
   complained: 'danger',
   suppressed: 'warning',
   failed: 'danger',
+  unknown: 'warning',
   canceled: 'neutral',
   draft: 'neutral',
   paused: 'warning',
   active: 'positive',
   archived: 'neutral',
   verified: 'positive',
+  external: 'neutral',
   pending: 'warning',
   not_started: 'neutral',
   // Warning, not danger: nothing is known to be wrong, only unknown.

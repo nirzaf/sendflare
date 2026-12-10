@@ -3,12 +3,10 @@
  *
  * This exists because of one trap that is invisible until a user hits it.
  * `package.json` keeps `exports` pointing at `src/*.ts` so the workspace can
- * import the SDK without a build step, and moves them to `dist/*.js` through
- * `publishConfig.exports` at publish time. **pnpm applies `publishConfig`;
- * plain `npm` does not.** So `npm publish` from this directory ships a manifest
- * whose `exports` point at `src/`, which `files` does not include — every
- * import of the published package then fails with ERR_MODULE_NOT_FOUND, and
- * nothing in the repo notices, because the repo resolves those paths fine.
+ * import the SDK without a build step. Bun and npm pack the manifest as-is,
+ * so this stages a second package manifest with the built `dist/*.js` exports.
+ * The release workflow publishes that staged package and attaches npm
+ * provenance.
  *
  * The second trap cost a real user a real minute at a real terminal. 0.1.0
  * shipped the library with no `bin`, while forty-odd places in the docs say
@@ -26,23 +24,23 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PACKAGE_DIR = fileURLToPath(new URL('../packages/sdk-node', import.meta.url))
+const PUBLISH_DIR = join(PACKAGE_DIR, '.publish')
 
 const run = (command, args, cwd) =>
   execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
 
-const scratch = mkdtempSync(join(tmpdir(), 'mailysend-pack-'))
+const scratch = mkdtempSync(join(PACKAGE_DIR, '.verify-package-'))
 let failed = false
 
 try {
-  // pnpm, not npm — see the note above. Using npm here would defeat the check.
-  run('pnpm', ['pack', '--pack-destination', scratch], PACKAGE_DIR)
+  run('node', ['scripts/prepare-sdk-package.mjs'], fileURLToPath(new URL('..', import.meta.url)))
+  run('bun', ['pm', 'pack', '--destination', scratch], PUBLISH_DIR)
   const tarball = readdirSync(scratch).find((name) => name.endsWith('.tgz'))
-  if (!tarball) throw new Error('pnpm pack produced no tarball')
+  if (!tarball) throw new Error('bun pm pack produced no tarball')
 
   const consumer = join(scratch, 'consumer')
   run('mkdir', ['-p', consumer])

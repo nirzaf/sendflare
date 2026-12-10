@@ -36,7 +36,7 @@ export interface Envelope {
   automation_id?: string
   contact_id?: string
   /** Pin to one transport. Set by `request.provider` or by broadcast policy. */
-  provider?: 'cloudflare' | 'ses' | 'resend' | 'smtp'
+  provider?: 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
   created_at: string
 }
 

@@ -4,12 +4,11 @@
 # never bumps anything, so what ships is exactly what is in the tree and the tag
 # points at it.
 #
-# `pnpm publish`, not `npm publish`, and that is not a style preference. The
-# package keeps `exports` on `src/*.ts` so the workspace needs no build step,
-# and rewrites them to `dist/*.js` through `publishConfig.exports`. pnpm applies
-# `publishConfig`; npm ignores it and would ship a manifest pointing at `src/`,
-# which `files` excludes. `verify:package` is the gate that proves it either
-# way: it installs the real tarball into a throwaway project and imports it.
+# The SDK workspace keeps `exports` on `src/*.ts`; `scripts/verify-package.mjs`
+# stages a publish-ready manifest pointing at the built `dist/*.js` files and
+# verifies the tarball before npm publishes it. npm remains the final transport
+# so the release keeps its provenance statement; Bun currently cannot create
+# one.
 name: Publish SDK
 
 on:
@@ -30,30 +29,28 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          version: 10.11.0
+          bun-version: 1.4.5
       - uses: actions/setup-node@v5
         with:
           # The same Node the other two workflows use. A package built on 22
           # and tested nowhere else is a difference nobody chose.
           node-version: 24
-          cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
 
       # The whole suite, not just the SDK's: the SDK's types are asserted
       # against @mailysend/contracts at compile time, so a contract change that
       # breaks the API breaks the SDK here rather than on somebody's laptop.
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: bun run typecheck
+      - run: bun run test
 
-      - run: pnpm --filter mailysend build
-      - run: pnpm run verify:package
+      - run: bun run --filter ./packages/sdk-node build
+      - run: bun run verify:package
 
       - if: ${{ !inputs.dry_run }}
-        run: pnpm publish --access public --no-git-checks --provenance
-        working-directory: packages/sdk-node
+        run: npm publish packages/sdk-node/.publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -9,13 +9,14 @@
  * *before* they bind, and where the long version lives.
  */
 
-export type TransportName = 'cloudflare' | 'ses' | 'resend' | 'smtp'
+export type TransportName = 'cloudflare' | 'ses' | 'resend' | 'smtp' | 'microsoft_graph'
 
 export const TRANSPORT_LABEL: Record<TransportName, string> = {
   cloudflare: 'Cloudflare Email Service',
   ses: 'Amazon SES',
   resend: 'Resend',
   smtp: 'SMTP relay',
+  microsoft_graph: 'Microsoft Graph / Microsoft 365',
 }
 
 /** The docs section that explains the whole setup, not a marketing page. */
@@ -24,6 +25,7 @@ export const TRANSPORT_GUIDE: Record<TransportName, string> = {
   ses: '/docs#providers',
   resend: '/docs#providers',
   smtp: '/docs#providers',
+  microsoft_graph: '/docs#microsoft-graph',
 }
 
 /**
@@ -42,6 +44,8 @@ export const TRANSPORT_PREREQ: Record<TransportName, string> = {
   resend:
     'Resend mints its own DKIM key under its own selector, so the records for a Resend domain are fetched from Resend rather than computed here.',
   smtp: 'Whatever the relay accepts. SMTP reports no delivery events, so bounces and complaints only reach this product if the relay is configured to forward them.',
+  microsoft_graph:
+    'Uses a tenant-scoped Entra application and an explicit sender mailbox allowlist. Microsoft 365 manages SPF and DKIM; this integration does not create DNS records or change MX.',
 }
 
 export const transportLabel = (provider: string | null | undefined): string =>

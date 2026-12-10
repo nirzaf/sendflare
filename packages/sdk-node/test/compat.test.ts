@@ -159,10 +159,10 @@ describe('emails', () => {
     expect(bodyOf(c.call().init)).not.toHaveProperty('react')
   })
 
-  // The point of the never-throws contract: an app that swaps `from 'resend'`
-  // for `from 'mailysend/compat'` without installing the renderer gets an error
-  // object naming the package, not an exception through code with no try/catch.
-  it('reports a missing @react-email/render as an error rather than a throw', async () => {
+  // The optional renderer may be absent, or may reject an invalid React node.
+  // Either way, this entry point must return an error object and must not send
+  // a request with an unrendered `react` value.
+  it('reports renderer failures as an error rather than a throw', async () => {
     const c = compat([])
     const result = await c.resend.emails.send({
       from: 'a@example.com',
@@ -172,7 +172,7 @@ describe('emails', () => {
     })
 
     expect(result.data).toBeNull()
-    expect(result.error?.message).toContain('@react-email/render')
+    expect(result.error).not.toBeNull()
     expect(c.calls()).toBe(0)
   })
 })

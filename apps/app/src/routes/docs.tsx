@@ -47,7 +47,7 @@ export const Route = createFileRoute('/docs')({
     pageHead({
       title: 'Docs',
       description:
-        'MailySend API documentation: quickstart, domains and DNS, the emails API, recipes for Next.js, Rails, Django and every other stack, batch and scheduling, templates, audiences, broadcasts, automations, inbound mail, webhooks, SDKs and error codes.',
+        'Studytomy Portal API documentation: quickstart, domains and DNS, transactional email, Microsoft Graph, recipes for common frameworks, scheduling, templates, audiences, broadcasts, automations, inbound mail, webhooks, SDKs and error codes.',
       path: '/docs',
       image: '/og/docs.png',
       jsonLd: [
@@ -72,6 +72,12 @@ const PROVIDER_ROWS = [
   ['Cloudflare', '$0.35 / 1k', 'Default · lowest latency', 'Zero'],
   ['Amazon SES', '$0.10 / 1k', 'Millions/month, cost-first', 'IAM key'],
   ['Resend', 'your plan', 'Zero-risk migration window', 're_ key'],
+  [
+    'Microsoft Graph',
+    'Microsoft 365 plan',
+    'Existing Exchange tenant',
+    'Entra app + Exchange RBAC',
+  ],
 ]
 
 const ERROR_ROWS: [string, string, ReactNode][] = [
@@ -367,11 +373,11 @@ function DocsPage() {
             <Callout variant="info" title="If the build command is ever wrong">
               <p className="m-0">
                 The queues, database, bucket and namespaces are created by{' '}
-                <Mono>pnpm run build:cf</Mono>, so if Cloudflare infers a different build command
-                the deploy fails on a binding it cannot resolve. Under{' '}
+                <Mono>bun run build:cf</Mono>, so if Cloudflare infers a different build command the
+                deploy fails on a binding it cannot resolve. Under{' '}
                 <strong>Workers → your Worker → Settings → Builds</strong>, the two values are{' '}
-                <Mono>pnpm run build:cf</Mono> and{' '}
-                <Mono>npx wrangler deploy -c apps/app/.output-cf/server/wrangler.json</Mono>. The{' '}
+                <Mono>bun run build:cf</Mono> and{' '}
+                <Mono>bunx wrangler deploy -c apps/app/.output-cf/server/wrangler.json</Mono>. The{' '}
                 <Mono>-c</Mono> matters — the config wrangler deploys from is the one Vite generates
                 beside the bundle.{' '}
                 <a href="/guides/deploy-to-cloudflare#troubleshoot">If the deploy fails →</a>
@@ -833,12 +839,15 @@ function DocsPage() {
             </p>
           </AnchorSection>
 
-          <AnchorSection anchor="providers" heading="Providers: Cloudflare, Amazon SES, Resend">
+          <AnchorSection
+            anchor="providers"
+            heading="Providers: Cloudflare, Amazon SES, Resend, Microsoft Graph"
+          >
             <Lede>
-              MailySend separates the API you code against from the wire that carries the mail.
-              Cloudflare Email Service is the default. Point a domain at Amazon SES for the cheapest
-              bulk rate, or keep sending through Resend while you migrate — same SDK, same logs,
-              same webhooks.
+              Studytomy Portal separates the API you code against from the wire that carries the
+              mail. Cloudflare Email Service is the default. Use Amazon SES for cost-first bulk
+              delivery, Resend while you migrate, or Microsoft Graph to send through an existing
+              Exchange Online tenant.
             </Lede>
             <div className="mb-4 overflow-x-auto rounded-tile border border-line bg-card">
               <table className="w-full min-w-[560px] border-collapse text-[14px]">
@@ -871,7 +880,7 @@ function DocsPage() {
               {', {\n  provider: '}
               <Str>'ses'</Str>
               {',            '}
-              <Com>{"// 'cloudflare' | 'ses' | 'resend'"}</Com>
+              <Com>{"// 'cloudflare' | 'ses' | 'resend' | 'microsoft_graph'"}</Com>
               {'\n  credentials_secret: '}
               <Str>'SES_KEY'</Str>
               {',\n  failover: ['}
@@ -880,17 +889,39 @@ function DocsPage() {
               <Com>{'// auto-retry elsewhere on 5xx'}</Com>
               {'\n});'}
             </Code>
-            {/*
-              The trade-offs between the three used to be re-argued here in
-              full. They are a whole guide, and a summary that drifts from it is
-              worse than a link to it.
-            */}
             <p className="mt-3.5 mb-0 text-[15px] leading-[1.7] text-muted">
               Which one, and when to move:{' '}
               <a href="/guides/choose-a-sending-transport">Choose a sending transport</a>. Migrating
               off Resend? Keep <Mono>provider: 'resend'</Mono> on day one, move traffic percentage
               by percentage, then flip to Cloudflare when the charts look boring —{' '}
               <a href="/guides/migrate-from-resend">Migrate from Resend →</a>
+            </p>
+          </AnchorSection>
+
+          <AnchorSection anchor="microsoft-graph" heading="Microsoft Graph / Microsoft 365">
+            <Lede>
+              Send through Exchange Online with Microsoft Entra application authentication and
+              mailbox-scoped Application RBAC. Graph acceptance is not delivery confirmation, so
+              ambiguous sends are recorded as unknown and never replayed automatically.
+            </Lede>
+            <p className="mt-3.5 mb-0 text-[15px] leading-[1.7] text-muted">
+              Register a single-tenant Entra application and scope Exchange access with{' '}
+              <a href="https://learn.microsoft.com/exchange/permissions-exo/application-rbac">
+                Exchange Application RBAC
+              </a>{' '}
+              to only the mailboxes in the sender allowlist. Enter the tenant, client, secret, and
+              sender addresses in <strong>Settings → Transports</strong>; set a dedicated
+              32-character <Mono>MS_DATA_KEY</Mono> before saving credentials.
+            </p>
+            <p className="mt-3.5 mb-0 text-[15px] leading-[1.7] text-muted">
+              Publish Microsoft 365's SPF, DKIM, and DMARC records. Studytomy Portal marks the
+              domain externally managed and does not generate DKIM, guess tenant-specific DNS
+              values, create Cloudflare routing records, or change MX. A Graph{' '}
+              <Mono>202 Accepted</Mono> result confirms acceptance only; see the{' '}
+              <a href="https://learn.microsoft.com/graph/api/user-sendmail?view=graph-rest-1.0">
+                Microsoft Graph sendMail reference
+              </a>
+              .
             </p>
           </AnchorSection>
 

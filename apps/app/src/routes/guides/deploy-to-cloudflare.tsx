@@ -320,13 +320,13 @@ function Page() {
                   className="mt-1.5"
                   lines={[
                     { kind: 'command', text: 'git clone https://github.com/GagnDeep/mailysend' },
-                    { kind: 'command', text: 'pnpm install' },
+                    { kind: 'command', text: 'bun install' },
                     {
                       kind: 'command',
                       text: 'export CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=...',
                     },
-                    { kind: 'command', text: 'npx mailysend provision' },
-                    { kind: 'command', text: 'pnpm deploy:cf' },
+                    { kind: 'command', text: 'bunx mailysend provision' },
+                    { kind: 'command', text: 'bun run deploy:cf' },
                   ]}
                 />
                 <p className="mt-2 mb-0 text-[14px] leading-[1.6] text-muted-2">
@@ -365,7 +365,7 @@ function Page() {
                 [
                   'Build command',
                   <>
-                    <Mono>pnpm run build:cf</Mono>
+                    <Mono>bun run build:cf</Mono>
                   </>,
                   <>
                     <Mono>build:node</Mono> emits a socket server, not a Worker.
@@ -374,7 +374,7 @@ function Page() {
                 [
                   'Deploy command',
                   <>
-                    <Mono>npx wrangler deploy -c apps/app/.output-cf/server/wrangler.json</Mono>
+                    <Mono>bunx wrangler deploy -c apps/app/.output-cf/server/wrangler.json</Mono>
                   </>,
                   <>
                     That is the config Vite <em>generates</em> next to the bundle.{' '}
@@ -386,15 +386,13 @@ function Page() {
               monoFirst={false}
               caption="Workers → your Worker → Settings → Builds. They work without being set; this is what they are."
             />
-            <Gotcha title="pnpm deploy is a pnpm subcommand">
-              Cloudflare proposes <Mono>pnpm deploy</Mono>, and the built-in always wins, so a
-              script of that name never runs — hence <Mono>ERR_PNPM_INVALID_DEPLOY_TARGET</Mono>{' '}
-              rather than anything about this repository. No script here is called{' '}
-              <Mono>deploy</Mono> any more for exactly that reason.
+            <Gotcha title="Run the package script explicitly">
+              Use <Mono>bun run build:cf</Mono> for the build. The <Mono>bun run</Mono> prefix tells
+              Bun to invoke the script from <Mono>package.json</Mono>.
             </Gotcha>
             <p className="text-[15.5px] leading-[1.7] text-muted">
               <strong className="text-ink">The other guess fails just as obliquely.</strong>{' '}
-              Cloudflare then proposes a bare <Mono>npx wrangler deploy</Mono> from the repository
+              Cloudflare then proposes a bare <Mono>bunx wrangler deploy</Mono> from the repository
               root, where wrangler cannot tell which workspace package is the Worker and stops
               before doing anything. So <Mono>build:cf</Mono> ends by writing a root{' '}
               <Mono>wrangler.json</Mono> — a copy of the generated config with its path fields

@@ -1,6 +1,6 @@
 import { r2Key } from '@mailysend/core'
 import type { QueueBatch } from '@mailysend/platform'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { consumeInbound, type InboundJob } from '../src/server/consumers/inbound.ts'
 import { handleInboundEmail, parseAuthResults } from '../src/server/inbound-handler.ts'
 import { claimFor, type Harness, harness, sessionFor, verifiedDomain } from './harness.ts'
@@ -24,6 +24,10 @@ beforeEach(async () => {
   const userId = await claimFor(h)
   cookie = await sessionFor(h, userId)
   await verifiedDomain(h, 'acme.dev')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 /** A minimal but genuine RFC 5322 message. */
@@ -702,6 +706,53 @@ describe('test mode', () => {
     // The original MIME, kept — so "raw .eml" is a real tab and not a promise.
     expect(full.messages[0]?.has_raw).toBe(true)
   })
+
+  it('never contacts Microsoft Graph when a message is in Test mode', async () => {
+    const { consumeSend } = await import('../src/server/send/consumer.ts')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const testHarness = await harness({
+      MS_DEFAULT_PROVIDER: 'microsoft_graph',
+      MS_GRAPH_TENANT_ID: 'tenant-test',
+      MS_GRAPH_CLIENT_ID: 'client-test',
+      MS_GRAPH_CLIENT_SECRET: 'client-secret-test',
+      MS_GRAPH_SENDER_MAILBOXES: 'team@acme.dev',
+    })
+    const userId = await claimFor(testHarness)
+    const testCookie = await sessionFor(testHarness, userId)
+    await verifiedDomain(testHarness, 'acme.dev')
+
+    const jobs: unknown[] = []
+    testHarness.env.SEND_QUEUE = {
+      send: async (job: unknown) => {
+        jobs.push(job)
+      },
+      sendBatch: async () => {},
+    } as never
+
+    const accepted = await testHarness.fetch('/v1/mail/send', {
+      method: 'POST',
+      cookie: testCookie,
+      body: JSON.stringify({
+        from: 'team@acme.dev',
+        to: ['recipient@example.test'],
+        subject: 'Test only',
+        text: 'This stays in the local inbox.',
+        immediate: false,
+      }),
+    })
+    expect(accepted.status).toBe(200)
+    expect(jobs).toHaveLength(1)
+
+    const job = jobs[0] as { envelope: { environment: string } }
+    job.envelope.environment = 'test'
+    await testHarness.sql.prepare("UPDATE messages SET environment = 'test'").run()
+    await testHarness.sql.prepare("UPDATE mail_threads SET environment = 'test'").run()
+    await testHarness.sql.prepare("UPDATE mail_messages SET environment = 'test'").run()
+    await consumeSend(batchOf(job as never) as never, testHarness.env)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
 
 /**
@@ -991,6 +1042,7 @@ describe('a failed attempt gives the lease back', () => {
             : { granted: 50, reason: null, retryAfterMs: 0 }
         },
         setVerification: async () => {},
+        recordSuccess: async () => {},
       }),
     } as never
   }
@@ -998,6 +1050,8 @@ describe('a failed attempt gives the lease back', () => {
   it('lets the next attempt claim a message the last one failed on', async () => {
     const { consumeSend } = await import('../src/server/send/consumer.ts')
     const h2 = await harness()
+    h2.env.CLOUDFLARE_ACCOUNT_ID = 'acct_test'
+    h2.env.CLOUDFLARE_API_TOKEN = 'token_test'
     const userId = await claimFor(h2)
     const cookie = await sessionFor(h2, userId)
     await verifiedDomain(h2, 'acme.dev')
@@ -1014,7 +1068,6 @@ describe('a failed attempt gives the lease back', () => {
     const res = await h2.fetch('/v1/mail/send', {
       method: 'POST',
       cookie,
-      headers: { 'ms-environment': 'test' },
       body: JSON.stringify({
         from: 'team@acme.dev',
         to: ['someone@example.com'],
@@ -1038,6 +1091,10 @@ describe('a failed attempt gives the lease back', () => {
     // The redelivery therefore claims it and sends, instead of finding the
     // lease held, returning in silence and acking the only copy of the message.
     const message = jobs[0] as Record<string, unknown>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ success: true, result: { message_id: 'cf_test_1' } })),
+    )
     await consumeSend(
       {
         queue: 'ms-send',

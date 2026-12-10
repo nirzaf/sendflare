@@ -98,7 +98,7 @@ const verifyAnalyticsAccess = async ({ accountId, apiToken }: Credentials): Prom
 }
 
 /**
- * The whole of provisioning, callable from the CLI and from `pnpm provision`.
+ * The whole of provisioning, callable from the CLI and from `bun run provision`.
  *
  * Credentials are read from the environment here rather than taken as an
  * argument so that both entry points fail the same way, with the same message

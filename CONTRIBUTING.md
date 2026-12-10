@@ -9,33 +9,33 @@ answered below.
 ## One command
 
 ```bash
-pnpm install
-pnpm verify        # lint, typecheck, then the whole suite — the same thing CI runs
+bun install
+bun run verify        # lint, typecheck, then the whole suite — the same thing CI runs
 ```
 
-`pnpm verify` is what the CI workflow runs, so a red X on a pull request is
+`bun run verify` is what the CI workflow runs, so a red X on a pull request is
 reproducible on your laptop with one command rather than by reading a log and
 guessing which of three steps to re-run.
 
 The three parts separately, when you want a tighter loop:
 
 ```bash
-pnpm lint          # biome check .
-pnpm typecheck     # tsc across every package
-pnpm test          # vitest, 1,500-odd tests, ~15s
-pnpm test:watch
+bun run lint          # biome check .
+bun run typecheck     # tsc across every package
+bun run test          # vitest, 1,500-odd tests, ~15s
+bun run test:watch
 ```
 
-**Please run `pnpm lint` before you push.** Four merged contributions landed
-with formatting Biome would have rejected, which broke `pnpm lint` on `main`
-and made the next contributor's first command fail for reasons that had nothing
-to do with their change. `pnpm format` fixes all of it in place.
+**Please run `bun run lint` before you push.** Four merged contributions landed
+with formatting Biome would have rejected, which broke linting on `main` and
+made the next contributor's first command fail for reasons that had nothing to
+do with their change. `bun run format` fixes all of it in place.
 
 ## Running it
 
 ```bash
-pnpm dev                                # vite on :8917, SQLite, no Cloudflare account
-pnpm --filter @mailysend/app preview    # wrangler dev, on Miniflare
+bun run dev                                # vite on :8917, SQLite, no Cloudflare account
+bun run --filter @mailysend/app preview    # wrangler dev, on Miniflare
 ```
 
 The dev server boots an empty database, migrates it, prints a bootstrap API key
@@ -52,7 +52,7 @@ case, and anything that only works after manual setup is a bug.
 | `apps/smtp-shim` | SMTP in, HTTP out, for senders that only speak SMTP |
 | `packages/contracts` | Zod schemas. The API's shape, the SDK's types and the OpenAPI document all come from here |
 | `packages/core`, `db`, `events`, `providers`, `templates`, `segments`, `mcp`, `ui` | The parts the apps share |
-| `cli` | `npx mailysend` — provision, deploy, claim, tail, send |
+| `cli` | `bunx mailysend` — provision, deploy, claim, tail, send |
 | `scripts` | Build and provisioning. `instance-names.mjs` and `ensure-resources.mjs` decide what a new deployment is allowed to adopt, and both have tests |
 | `docs` | The prose the dashboard and the site link into |
 
@@ -109,7 +109,7 @@ is part of the change.
   unreviewable.
 - Say what was broken, how you know, and what the reader should check. A diff
   cannot explain why.
-- `pnpm verify` green before you push.
+- `bun run verify` green before you push.
 - Comments explain *why*, in prose, at the point the question comes up. The
   codebase is written this way throughout; a comment that restates the line
   below it will be asked about in review.
@@ -117,7 +117,7 @@ is part of the change.
   `openapi.surface.test.ts` will fail — deliberately. A public endpoint should
   cost documenting it.
 - Database changes: edit the Drizzle schema in `packages/db/src/schema`, run
-  `pnpm db:generate`, and commit the generated migration. A fresh instance
+  `bun run db:generate`, and commit the generated migration. A fresh instance
   migrates itself on its first request, so the migration is the deploy step.
 
 Small, obviously-correct fixes get merged quickly. Something that changes a

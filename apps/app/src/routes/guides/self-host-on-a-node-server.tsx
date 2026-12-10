@@ -41,7 +41,7 @@ const ENV_VARS: Array<[string, string, string]> = [
   [
     'MS_TARGET',
     'build',
-    'node or cloudflare. Selects the platform adapters and the output directory; pnpm build:node sets it for you.',
+    'node or cloudflare. Selects the platform adapters and the output directory; bun run build:node sets it for you.',
   ],
   [
     'MS_DATA_DIR',
@@ -198,8 +198,8 @@ function Page() {
             </Takeaway>
             <Terminal
               lines={[
-                { kind: 'command', text: 'pnpm install --frozen-lockfile' },
-                { kind: 'command', text: 'pnpm build:node' },
+                { kind: 'command', text: 'bun install --frozen-lockfile' },
+                { kind: 'command', text: 'bun run build:node' },
                 { kind: 'success', text: 'Prerendered 42 pages' },
                 { kind: 'success', text: 'llms: wrote .output/client/sitemap.xml' },
               ]}
@@ -207,8 +207,8 @@ function Page() {
             <FactTable
               columns={['Build', 'MS_TARGET', 'Writes to']}
               rows={[
-                ['pnpm build:node', 'node', '.output'],
-                ['pnpm build:cf', 'cloudflare', '.output-cf'],
+                ['bun run build:node', 'node', '.output'],
+                ['bun run build:cf', 'cloudflare', '.output-cf'],
                 ['the dev server', '—', 'a third directory again'],
               ]}
               caption="So a running dev server and a production build never contend for the same files."
@@ -237,11 +237,11 @@ function Page() {
               <strong className="text-ink">This is the bug that hid the longest.</strong>{' '}
               <Mono>MS_PUBLIC_URL</Mono> lives in the <Mono>.env</Mono> the process manager loads at{' '}
               <em>run</em> time, and nothing put it into the shell during{' '}
-              <Mono>pnpm build:node</Mono>. So the sitemap host resolved to <Mono>undefined</Mono>,
-              the sitemap was silently disabled, and <Mono>robots.txt</Mono> advertised a URL that
-              returned 404 for the life of the site. A build that still has no host now ships a{' '}
-              <Mono>robots.txt</Mono> with no <Mono>Sitemap:</Mono> line at all, rather than
-              pointing crawlers at a page that is not there — and only a build with{' '}
+              <Mono>bun run build:node</Mono>. So the sitemap host resolved to{' '}
+              <Mono>undefined</Mono>, the sitemap was silently disabled, and <Mono>robots.txt</Mono>{' '}
+              advertised a URL that returned 404 for the life of the site. A build that still has no
+              host now ships a <Mono>robots.txt</Mono> with no <Mono>Sitemap:</Mono> line at all,
+              rather than pointing crawlers at a page that is not there — and only a build with{' '}
               <Mono>MS_LANDING=marketing</Mono> may publish <Mono>mailysend.com</Mono> as its
               canonical host, because a sitemap naming somebody else’s host is worse than no
               sitemap.
@@ -427,7 +427,7 @@ function Page() {
               lines={[
                 { kind: 'command', text: 'cp -a .data .data.bak' },
                 { kind: 'command', text: 'git fetch && git checkout <tag>' },
-                { kind: 'command', text: 'pnpm install --frozen-lockfile && pnpm build:node' },
+                { kind: 'command', text: 'bun install --frozen-lockfile && bun run build:node' },
                 { kind: 'command', text: 'pm2 reload mailysend' },
               ]}
             />

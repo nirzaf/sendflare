@@ -43,13 +43,15 @@ export const SendEmailRequest = z
     attachments: z.array(Attachment).max(20).optional(),
     tags: z.array(Tag).max(20).optional(),
     scheduled_at: scheduledAt.optional(),
+    /** Do not submit time-sensitive messages after this ISO timestamp. */
+    expires_at: IsoDate.optional(),
 
     // --- MailySend extensions ---------------------------------------------
     /** Render a stored template instead of supplying a body. */
     template_id: TemplateId.optional(),
     template_data: z.record(z.string(), z.unknown()).optional(),
     /** Pin this message to one transport, bypassing the workspace's routing rules. */
-    provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp']).optional(),
+    provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph']).optional(),
     tracking: z
       .object({ opens: z.boolean().optional(), clicks: z.boolean().optional() })
       .optional(),
@@ -59,10 +61,10 @@ export const SendEmailRequest = z
   .refine((v) => Boolean(v.html || v.text || v.react || v.template_id), {
     message: 'provide one of `html`, `text`, `react` or `template_id`',
   })
-  .refine((v) => v.to.length + (v.cc?.length ?? 0) + (v.bcc?.length ?? 0) <= 50, {
+  .refine((v) => v.to.length + (v.cc?.length ?? 0) + (v.bcc?.length ?? 0) <= 500, {
     // Deliberately not auto-split: splitting rewrites the To: header and
     // silently breaks Reply-All for every recipient.
-    message: 'a single message may not exceed 50 recipients across to, cc and bcc',
+    message: 'a single message may not exceed 500 recipients across to, cc and bcc',
   })
 export type SendEmailRequest = z.infer<typeof SendEmailRequest>
 
@@ -112,6 +114,7 @@ export const EmailStatus = z.enum([
   'complained',
   'bounced',
   'failed',
+  'unknown',
 ])
 export type EmailStatus = z.infer<typeof EmailStatus>
 

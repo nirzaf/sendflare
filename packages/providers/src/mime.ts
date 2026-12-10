@@ -120,6 +120,8 @@ export interface BuildOptions {
   /** Injected as List-Unsubscribe; required for bulk mail at Gmail and Yahoo. */
   unsubscribeUrl?: string
   unsubscribeMailto?: string
+  /** Graph's MIME send endpoint needs BCC recipients in the MIME envelope. */
+  includeBcc?: boolean
   date?: Date
 }
 
@@ -129,6 +131,7 @@ export function buildMime(message: OutboundMessage, options: BuildOptions = {}):
     from,
     to,
     cc,
+    bcc,
     replyTo,
     subject,
     html,
@@ -144,6 +147,7 @@ export function buildMime(message: OutboundMessage, options: BuildOptions = {}):
   header('From', formatAddress(from))
   header('To', to.map(formatAddress).join(', '))
   if (cc?.length) header('Cc', cc.map(formatAddress).join(', '))
+  if (options.includeBcc && bcc?.length) header('Bcc', bcc.map(formatAddress).join(', '))
   if (replyTo?.length) header('Reply-To', replyTo.map(formatAddress).join(', '))
   header('Subject', encodeHeaderValue(subject))
   header('Date', date.toUTCString().replace('GMT', '+0000'))

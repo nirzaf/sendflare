@@ -1,5 +1,6 @@
 import { apiError } from '@mailysend/contracts'
-import { newId } from '@mailysend/core'
+import { newId, parseAddress } from '@mailysend/core'
+import { MicrosoftGraphProvider, SendError } from '@mailysend/providers'
 import { z } from 'zod'
 import { requireRole, requireScope } from '../auth.ts'
 import type { Ctx } from '../context.ts'
@@ -31,7 +32,7 @@ const providers: App = createRouter()
 
 providers.use('*', withContext())
 
-const NAMES = ['cloudflare', 'ses', 'resend', 'smtp'] as const
+const NAMES = ['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'] as const
 type Name = (typeof NAMES)[number]
 
 interface ConfigRow {
@@ -60,7 +61,7 @@ export const CATALOG: Record<
     /** Credential fields, in the order a form should render them. */
     fields: { key: string; label: string; secret: boolean; required: boolean; help?: string }[]
     /** Non-secret settings stored alongside them. */
-    config: { key: string; label: string; help?: string }[]
+    config: { key: string; label: string; help?: string; multiline?: boolean }[]
     maxMessageBytes: number
     reportsEvents: boolean
     /** Whether this transport can create the sending identity for us. */
@@ -149,6 +150,52 @@ export const CATALOG: Record<
     ],
     docs: '/docs#smtp',
   },
+  microsoft_graph: {
+    label: 'Microsoft Graph / Microsoft 365',
+    fields: [
+      { key: 'tenant_id', label: 'Microsoft Entra tenant ID', secret: false, required: true },
+      { key: 'client_id', label: 'Application client ID', secret: false, required: true },
+      { key: 'client_secret', label: 'Client secret', secret: true, required: true },
+    ],
+    config: [
+      {
+        key: 'authorized_senders',
+        label: 'Authorized sender mailboxes',
+        multiline: true,
+        help: 'One mailbox address per line. Exchange Online must also authorize each mailbox for this application.',
+      },
+      {
+        key: 'max_messages_per_minute',
+        label: 'Messages per minute per mailbox',
+        help: 'Defaults to 10; the application will never exceed Exchange Online’s documented 30 per minute ceiling.',
+      },
+      {
+        key: 'max_recipients_per_message',
+        label: 'Recipients per message',
+        help: 'Counts To, CC and BCC together. Defaults to 50 and is capped at 500.',
+      },
+      {
+        key: 'max_recipients_per_day',
+        label: 'Recipients per rolling 24 hours per mailbox',
+        help: 'Defaults to 5,000 and is capped at Exchange Online’s 10,000 recipient rate limit.',
+      },
+      {
+        key: 'max_concurrent_requests',
+        label: 'Concurrent Graph requests per tenant',
+        help: 'Defaults to 2. A low limit reduces throttling and protects the tenant across mailboxes.',
+      },
+    ],
+    maxMessageBytes: 4 * 1024 * 1024,
+    reportsEvents: false,
+    managesIdentity: true,
+    caveats: [
+      'HTTP 202 means Exchange Online accepted the request; it is not proof of delivery, and Graph sendMail does not provide delivery event callbacks.',
+      'Each From mailbox must be on this workspace’s allowlist and authorized through Exchange Online Application RBAC with a scoped Application Mail.Send role.',
+      'Microsoft 365 owns the sender domain’s SPF and DKIM setup. This transport does not create DKIM records or change MX records.',
+      'Direct Graph sends accept attachments smaller than 3 MiB each and a 4 MiB encoded request. Larger attachment sessions require broader mailbox permissions and are not used.',
+    ],
+    docs: '/docs#microsoft-graph',
+  },
 }
 
 const toPublic = (row: ConfigRow, credentials: Record<string, string>) => ({
@@ -209,9 +256,8 @@ providers.get('/', async (c) => {
      * stop — it falls back to the deployment's environment variables — and an
      * empty list that did not say so read as "sending is not set up".
      */
-    environment_fallback: data.every((row) => !row.enabled)
-      ? NAMES.filter((name) => environmentSupplies(name, ctx))
-      : [],
+    environment_fallback:
+      data.length === 0 ? NAMES.filter((name) => environmentSupplies(name, ctx)) : [],
     /**
      * The transport a send would actually leave through if nothing here is
      * enabled — Cloudflare Email unless the deployment names another. Computed
@@ -219,7 +265,10 @@ providers.get('/', async (c) => {
      * cannot drift from the behaviour it describes. `null` means this deployment
      * can stand up no transport at all, and only Test mode will send.
      */
-    default_provider: await resolveDefaultProvider(ctx.env),
+    default_provider:
+      data.length > 0
+        ? (data.find((row) => row.enabled)?.provider ?? null)
+        : await resolveDefaultProvider(ctx.env),
   })
 })
 
@@ -229,7 +278,7 @@ const PutBody = z.object({
   weight: z.number().int().min(0).max(1000).optional(),
   credentials: z.record(z.string().max(64), z.string().max(4096)).optional(),
   config: z
-    .record(z.string().max(64), z.union([z.string().max(500), z.number(), z.boolean()]))
+    .record(z.string().max(64), z.union([z.string().max(8192), z.number(), z.boolean()]))
     .optional(),
 })
 
@@ -240,6 +289,13 @@ providers.put('/:name', async (c) => {
 
   const name = parseName(c.req.param('name'))
   const body = PutBody.parse(await c.req.json())
+  if (name === 'microsoft_graph' && (!ctx.env.MS_DATA_KEY || ctx.env.MS_DATA_KEY.length < 32)) {
+    throw apiError('validation_error', {
+      message:
+        'Set MS_DATA_KEY to a dedicated secret of at least 32 characters before saving transport credentials.',
+      param: 'MS_DATA_KEY',
+    })
+  }
 
   const existing = await ctx.sql
     .prepare(
@@ -357,6 +413,70 @@ providers.post('/:name/test', async (c) => {
   })
 })
 
+/** A user-initiated delivery probe; it deliberately bypasses Test mode. */
+providers.post('/:name/test-send', async (c) => {
+  const ctx = c.get('ctx')
+  requireScope(ctx.actor, 'settings:write')
+  requireRole(ctx.actor, 'owner')
+
+  const name = parseName(c.req.param('name'))
+  if (name !== 'microsoft_graph') {
+    throw apiError('validation_error', {
+      message: 'Test email is available for Microsoft Graph only.',
+    })
+  }
+  if (ctx.actor.environment !== 'live') {
+    throw apiError('validation_error', {
+      message:
+        'Switch to the Live environment before sending an explicit Microsoft Graph test email.',
+    })
+  }
+  const body = z.object({ recipient: z.string().email().max(320) }).parse(await c.req.json())
+  const provider = await buildProviderFor(ctx.sql, ctx.workspace.id, name, ctx.env)
+  if (!(provider instanceof MicrosoftGraphProvider) || provider.authorizedSenders.length === 0) {
+    throw apiError('validation_error', {
+      message:
+        'Configure Microsoft Graph credentials and at least one authorized sender mailbox first.',
+    })
+  }
+
+  const from = parseAddress(provider.authorizedSenders[0] ?? '')
+  const to = parseAddress(body.recipient)
+  if (!from || !to) {
+    throw apiError('validation_error', {
+      message: 'The Graph test sender or recipient address is invalid.',
+    })
+  }
+
+  try {
+    await provider.send({
+      emailId: newId('email'),
+      workspaceId: ctx.workspace.id,
+      from,
+      to: [to],
+      subject: 'Microsoft Graph transport test',
+      text: 'Microsoft Graph accepted this explicitly requested transport test.',
+    })
+    return json({
+      object: 'provider_send_test',
+      provider: name,
+      status: 'accepted',
+      detail:
+        'Microsoft Graph returned HTTP 202 Accepted. This does not confirm recipient delivery.',
+    })
+  } catch (error) {
+    const sendError = error instanceof SendError ? error : null
+    return json({
+      object: 'provider_send_test',
+      provider: name,
+      status: sendError?.kind === 'unknown' ? 'unknown' : 'failed',
+      detail:
+        sendError?.message ??
+        'The Graph test request could not be completed. Check the server logs.',
+    })
+  }
+})
+
 providers.delete('/:name', async (c) => {
   const ctx = c.get('ctx')
   requireScope(ctx.actor, 'settings:write')
@@ -392,6 +512,13 @@ function environmentSupplies(name: Name, ctx: Ctx): boolean {
       return Boolean(env.RESEND_API_KEY)
     case 'smtp':
       return Boolean(env.SMTP_HOST)
+    case 'microsoft_graph':
+      return Boolean(
+        env.MS_GRAPH_TENANT_ID &&
+          env.MS_GRAPH_CLIENT_ID &&
+          env.MS_GRAPH_CLIENT_SECRET &&
+          env.MS_GRAPH_SENDER_MAILBOXES,
+      )
   }
 }
 

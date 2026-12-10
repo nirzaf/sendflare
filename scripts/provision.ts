@@ -1,5 +1,5 @@
 /**
- * `pnpm provision` — the same work `mailysend provision` does.
+ * `bun run provision` — the same work `mailysend provision` does.
  *
  * The implementation moved into `cli/src/commands/provision.ts` so that it
  * ships inside the published package: this file is in no `files` array, and the

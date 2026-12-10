@@ -491,8 +491,8 @@ export const WorkspaceSettings = z.object({
   default_reply_to: z.string().nullable(),
   open_tracking: z.boolean(),
   click_tracking: z.boolean(),
-  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp']),
-  failover_provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp']).nullable(),
+  provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph']),
+  failover_provider: z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph']).nullable(),
   /** Days. R2 is the store, so this is money as much as it is policy. */
   log_retention_days: z.number().int(),
   raw_message_retention_days: z.number().int(),
@@ -565,7 +565,7 @@ export type ReceivingCheckResult = z.infer<typeof ReceivingCheck>
 // Transports
 // ---------------------------------------------------------------------------
 
-export const ProviderName = z.enum(['cloudflare', 'ses', 'resend', 'smtp'])
+export const ProviderName = z.enum(['cloudflare', 'ses', 'resend', 'smtp', 'microsoft_graph'])
 export type ProviderNameValue = z.infer<typeof ProviderName>
 
 export const ProviderCatalogEntry = z.object({
@@ -581,7 +581,14 @@ export const ProviderCatalogEntry = z.object({
       help: z.string().optional(),
     }),
   ),
-  config: z.array(z.object({ key: z.string(), label: z.string(), help: z.string().optional() })),
+  config: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      help: z.string().optional(),
+      multiline: z.boolean().optional(),
+    }),
+  ),
   maxMessageBytes: z.number(),
   reportsEvents: z.boolean(),
   managesIdentity: z.boolean(),
@@ -615,6 +622,14 @@ export const ProviderTest = z.object({
   max_message_bytes: z.number().optional(),
 })
 export type ProviderTestRecord = z.infer<typeof ProviderTest>
+
+export const ProviderSendTest = z.object({
+  object: z.literal('provider_send_test'),
+  provider: ProviderName,
+  status: z.enum(['accepted', 'unknown', 'failed']),
+  detail: z.string(),
+})
+export type ProviderSendTestRecord = z.infer<typeof ProviderSendTest>
 
 // ---------------------------------------------------------------------------
 // Seed-list placement testing
@@ -1252,6 +1267,8 @@ export const createApiClient = (scope: RequestScope) => {
     saveProvider: (name: string, body: Record<string, unknown>) =>
       put(`/providers/${name}`, ProviderConfig, body),
     testProvider: (name: string) => post(`/providers/${name}/test`, ProviderTest, {}),
+    testProviderSend: (name: string, recipient: string) =>
+      post(`/providers/${name}/test-send`, ProviderSendTest, { recipient }),
     deleteProvider: (name: string) =>
       del(`/providers/${name}`, z.object({ object: z.string(), deleted: z.literal(true) })),
 

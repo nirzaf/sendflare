@@ -42,6 +42,21 @@ const INITIAL_CEILING = 5_000
 
 /** How close together five failures have to be to mean the provider is down. */
 const FAILURE_WINDOW_MS = 5 * 60_000
+const GRAPH_RESERVATION_TTL_MS = 2 * 60_000
+
+export interface GraphGovernorLimits {
+  maxMessagesPerMinute: number
+  maxRecipientsPerMessage: number
+  maxRecipientsPerDay: number
+  maxConcurrentRequests: number
+}
+
+type GraphOutcome = 'accepted' | 'rejected' | 'unknown'
+interface GraphUsage {
+  sentAt: number[]
+  recipients: { at: number; count: number }[]
+  active: Record<string, { since: number; recipients: number; mailbox: string }>
+}
 
 export class SendingDomainActor extends Actor {
   #config: DomainGovernorConfig
@@ -54,6 +69,151 @@ export class SendingDomainActor extends Actor {
   async configure(config: Partial<DomainGovernorConfig>): Promise<void> {
     this.#config = { ...this.#config, ...config }
     await this.storage.put('config', this.#config)
+  }
+
+  /**
+   * Reserves Graph capacity in an actor shared by the whole tenant. Mailbox
+   * buckets and the tenant bucket are checked together, so switching From
+   * addresses cannot bypass the tenant recipient or concurrency limits.
+   */
+  async reserveGraph(input: {
+    reservationId: string
+    mailbox: string
+    recipients: number
+    limits: GraphGovernorLimits
+  }): Promise<{ granted: boolean; retryAfterMs: number; reason?: string }> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now()
+      const state = await this.read<{
+        tenant: GraphUsage
+        mailboxes: Record<string, GraphUsage>
+      }>('graph-usage', {
+        tenant: { sentAt: [], recipients: [], active: {} },
+        mailboxes: {},
+      })
+      const mailbox = input.mailbox.trim().toLowerCase()
+      const tenantUsage = this.#pruneGraphUsage(state.tenant, now)
+      const mailboxUsage = this.#pruneGraphUsage(
+        state.mailboxes[mailbox] ?? { sentAt: [], recipients: [], active: {} },
+        now,
+      )
+      state.tenant = tenantUsage
+      state.mailboxes[mailbox] = mailboxUsage
+
+      if (input.recipients < 1 || input.recipients > input.limits.maxRecipientsPerMessage) {
+        return { granted: false, retryAfterMs: 0, reason: 'recipients_per_message' }
+      }
+      if (mailboxUsage.active[input.reservationId] || tenantUsage.active[input.reservationId]) {
+        return { granted: true, retryAfterMs: 0 }
+      }
+
+      const mailboxMinute =
+        mailboxUsage.sentAt.filter((at) => now - at < 60_000).length +
+        Object.keys(mailboxUsage.active).length
+      const tenantMinute =
+        tenantUsage.sentAt.filter((at) => now - at < 60_000).length +
+        Object.keys(tenantUsage.active).length
+      if (mailboxMinute >= input.limits.maxMessagesPerMinute) {
+        const oldest = mailboxUsage.sentAt.find((at) => now - at < 60_000) ?? now
+        return {
+          granted: false,
+          retryAfterMs: Math.max(1000, oldest + 60_000 - now),
+          reason: 'mailbox_rate',
+        }
+      }
+      // The documented provider ceiling is 30 messages/minute. The configured
+      // mailbox limit also caps aggregate tenant rate; no mailbox rotation can
+      // raise this above 30.
+      const tenantRate = Math.min(30, input.limits.maxMessagesPerMinute)
+      if (tenantMinute >= tenantRate) {
+        const oldest = tenantUsage.sentAt.find((at) => now - at < 60_000) ?? now
+        return {
+          granted: false,
+          retryAfterMs: Math.max(1000, oldest + 60_000 - now),
+          reason: 'tenant_rate',
+        }
+      }
+
+      const mailboxDaily =
+        mailboxUsage.recipients.reduce((sum, row) => sum + row.count, 0) +
+        Object.values(mailboxUsage.active).reduce((sum, row) => sum + row.recipients, 0)
+      const tenantDaily =
+        tenantUsage.recipients.reduce((sum, row) => sum + row.count, 0) +
+        Object.values(tenantUsage.active).reduce((sum, row) => sum + row.recipients, 0)
+      if (
+        mailboxDaily + input.recipients > input.limits.maxRecipientsPerDay ||
+        tenantDaily + input.recipients > input.limits.maxRecipientsPerDay
+      ) {
+        const oldest = [...mailboxUsage.recipients, ...tenantUsage.recipients]
+          .map((row) => row.at)
+          .sort((a, b) => a - b)[0]
+        return {
+          granted: false,
+          retryAfterMs: Math.max(1000, (oldest ?? now) + 24 * 60 * 60_000 - now),
+          reason: 'recipients_per_day',
+        }
+      }
+
+      if (
+        Object.keys(mailboxUsage.active).length >= input.limits.maxConcurrentRequests ||
+        Object.keys(tenantUsage.active).length >= input.limits.maxConcurrentRequests
+      ) {
+        return { granted: false, retryAfterMs: 1000, reason: 'concurrency' }
+      }
+
+      const reservation = { since: now, recipients: input.recipients, mailbox }
+      mailboxUsage.active[input.reservationId] = reservation
+      tenantUsage.active[input.reservationId] = reservation
+      await this.storage.put('graph-usage', state)
+      return { granted: true, retryAfterMs: 0 }
+    })
+  }
+
+  /** Finalizes or conservatively charges a Graph request reservation. */
+  async completeGraph(reservationId: string, outcome: GraphOutcome): Promise<void> {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const state = await this.read<{
+        tenant: GraphUsage
+        mailboxes: Record<string, GraphUsage>
+      }>('graph-usage', {
+        tenant: { sentAt: [], recipients: [], active: {} },
+        mailboxes: {},
+      })
+      const tenantReservation = state.tenant.active[reservationId]
+      const mailbox = tenantReservation?.mailbox
+      const mailboxUsage = mailbox ? state.mailboxes[mailbox] : undefined
+      const mailboxReservation = mailboxUsage?.active[reservationId]
+      delete state.tenant.active[reservationId]
+      if (mailboxUsage) delete mailboxUsage.active[reservationId]
+
+      if (outcome !== 'rejected' && tenantReservation) {
+        const now = Date.now()
+        const usage = { at: now, count: tenantReservation.recipients }
+        state.tenant.sentAt.push(now)
+        state.tenant.recipients.push(usage)
+        mailboxUsage?.sentAt.push(now)
+        mailboxUsage?.recipients.push({
+          at: now,
+          count: mailboxReservation?.recipients ?? usage.count,
+        })
+      }
+      await this.storage.put('graph-usage', state)
+    })
+  }
+
+  #pruneGraphUsage(usage: GraphUsage, now: number): GraphUsage {
+    usage.sentAt = usage.sentAt.filter((at) => now - at < 60_000)
+    usage.recipients = usage.recipients.filter((row) => now - row.at < 24 * 60 * 60_000)
+    for (const [id, reservation] of Object.entries(usage.active)) {
+      if (now - reservation.since <= GRAPH_RESERVATION_TTL_MS) continue
+      // A worker can disappear after Graph accepted a request but before the
+      // callback. Charge stale reservations as unknown rather than opening a
+      // quota loophole; the message submission marker handles duplicate safety.
+      usage.sentAt.push(reservation.since)
+      usage.recipients.push({ at: reservation.since, count: reservation.recipients })
+      delete usage.active[id]
+    }
+    return usage
   }
 
   /**

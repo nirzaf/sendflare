@@ -14,6 +14,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Textarea,
   toast,
 } from '@mailysend/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,6 +31,7 @@ import { DetailSkeleton, ErrorState } from '~/components/app/states.tsx'
 import type {
   ProviderCatalogRecord,
   ProviderConfigRecord,
+  ProviderSendTestRecord,
   ProviderTestRecord,
   WorkspaceSettingsRecord,
 } from '~/lib/api-client.ts'
@@ -79,6 +81,11 @@ const PROVIDERS: { value: Provider; label: string; cost: string }[] = [
     value: 'smtp',
     label: 'SMTP',
     cost: 'Anything else with a hostname and credentials. It always works, and it gives up per-message provider telemetry — bounces arrive as SMTP codes, not as structured events.',
+  },
+  {
+    value: 'microsoft_graph',
+    label: 'Microsoft Graph / Microsoft 365',
+    cost: 'Uses an Entra application and Exchange Online mailbox authorization. A successful 202 confirms acceptance only; Graph does not report final delivery events.',
   },
 ]
 
@@ -519,6 +526,27 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
               onSaved={() => {
                 void queryClient.invalidateQueries({ queryKey: qk.providers() })
               }}
+              isDefault={defaultProvider === entry.provider}
+              onMakeDefault={async () => {
+                try {
+                  const rows = configured.data?.data ?? []
+                  await api.saveProvider(entry.provider, { enabled: true, priority: 0 })
+                  let priority = 100
+                  for (const row of rows) {
+                    if (row.provider === entry.provider || !row.enabled) continue
+                    await api.saveProvider(row.provider, { priority })
+                    priority += 100
+                  }
+                  await queryClient.invalidateQueries({ queryKey: qk.providers() })
+                  toast.success(`${entry.label} is now the default transport.`)
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error
+                      ? error.message
+                      : 'Could not change the default transport.',
+                  )
+                }
+              }}
             />
           ))}
         </div>
@@ -564,14 +592,21 @@ function TransportCard({
   entry,
   config,
   onSaved,
+  isDefault,
+  onMakeDefault,
 }: {
   entry: ProviderCatalogRecord
   config: ProviderConfigRecord | null
   onSaved: () => void
+  isDefault: boolean
+  onMakeDefault: () => Promise<void>
 }) {
   const api = useApi()
+  const environment = useEnvironment()
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ProviderTestRecord | null>(null)
+  const [testRecipient, setTestRecipient] = useState('')
+  const [sendTestResult, setSendTestResult] = useState<ProviderSendTestRecord | null>(null)
   const fieldId = useId()
 
   const save = useMutation({
@@ -599,6 +634,12 @@ function TransportCard({
       onSaved()
       toast.success(`${entry.label} removed.`)
     },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const sendTest = useMutation({
+    mutationFn: () => api.testProviderSend(entry.provider, testRecipient),
+    onSuccess: setSendTestResult,
     onError: (error: Error) => toast.error(error.message),
   })
 
@@ -668,13 +709,23 @@ function TransportCard({
               htmlFor={`${fieldId}-cfg-${field.key}`}
               {...(field.help ? { hint: field.help } : {})}
             >
-              <Input
-                id={`${fieldId}-cfg-${field.key}`}
-                value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
-                onChange={(event) =>
-                  setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
-                }
-              />
+              {field.multiline ? (
+                <Textarea
+                  id={`${fieldId}-cfg-${field.key}`}
+                  value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
+                  onChange={(event) =>
+                    setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
+                  }
+                />
+              ) : (
+                <Input
+                  id={`${fieldId}-cfg-${field.key}`}
+                  value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
+                  onChange={(event) =>
+                    setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
+                  }
+                />
+              )}
             </Field>
           ))}
         </div>
@@ -687,7 +738,9 @@ function TransportCard({
           }
           title={
             result.status === 'ok'
-              ? 'Reachable'
+              ? entry.provider === 'microsoft_graph'
+                ? 'Authentication succeeded'
+                : 'Reachable'
               : result.status === 'failed'
                 ? 'Not reachable'
                 : 'Cannot be checked from here'
@@ -695,6 +748,53 @@ function TransportCard({
         >
           {result.detail ?? 'No further detail.'}
         </Callout>
+      ) : null}
+
+      {entry.provider === 'microsoft_graph' ? (
+        <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-canvas p-4">
+          <p className="m-0 text-[13px] leading-[1.55] text-muted">
+            Authentication checks Entra only. Send a message to an address you control to confirm
+            Exchange Online authorizes the selected sender mailbox. This is a live email; HTTP 202
+            means accepted, not delivered.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="Test recipient" htmlFor={`${fieldId}-test-recipient`}>
+              <Input
+                id={`${fieldId}-test-recipient`}
+                type="email"
+                autoComplete="off"
+                value={testRecipient}
+                onChange={(event) => setTestRecipient(event.target.value)}
+                placeholder="you@example.com"
+              />
+            </Field>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={environment !== 'live' || !testRecipient || sendTest.isPending}
+              onClick={() => sendTest.mutate()}
+            >
+              {sendTest.isPending ? 'Sending…' : 'Send test email'}
+            </Button>
+          </div>
+          {environment !== 'live' ? (
+            <p className="m-0 text-[12px] text-muted">Switch to Live to send this explicit test.</p>
+          ) : null}
+          {sendTestResult ? (
+            <Callout
+              variant={sendTestResult.status === 'accepted' ? 'success' : 'warn'}
+              title={
+                sendTestResult.status === 'accepted'
+                  ? 'Accepted by Exchange Online'
+                  : sendTestResult.status === 'unknown'
+                    ? 'Outcome unknown'
+                    : 'Test send failed'
+              }
+            >
+              {sendTestResult.detail}
+            </Callout>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="flex flex-wrap gap-2">
@@ -720,6 +820,20 @@ function TransportCard({
         <Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>
           {test.isPending ? 'Checking…' : 'Test connection'}
         </Button>
+        {isDefault ? (
+          <span className="self-center text-[12px] font-medium text-positive">
+            Default transport
+          </span>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={save.isPending}
+            onClick={() => void onMakeDefault()}
+          >
+            Make default
+          </Button>
+        )}
         {config ? (
           <Button
             variant="ghost"
