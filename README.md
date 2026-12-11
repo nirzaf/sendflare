@@ -1,718 +1,87 @@
-<div align="center">
+# Cloudflare Mail Portal via Microsoft Graph API
 
-<img src=".github/media/home.png" alt="Dashboard from the upstream MailySend project" width="900">
+A self-hosted transactional email API and dashboard for Microsoft 365. The app runs on
+Cloudflare Workers and submits mail through Microsoft Graph `sendMail` using Exchange
+Online application permissions.
 
-# Studytomy Portal
+[Production dashboard](https://mail-api.quadrate.lk) · [API guide](https://mail-api.quadrate.lk/docs) · [OpenAPI](https://mail-api.quadrate.lk/v1/openapi.json) · [Upstream MailySend](https://github.com/GagnDeep/mailysend)
 
-Studytomy Portal is a self-hosted email platform for transactional sending, broadcasts,
-automations, and inbound mail. It supports the Resend API and runs on Cloudflare Workers
-or Node.js. Studytomy maintains this fork of MailySend with Microsoft 365 integration.
+## Local development
 
-[**Studytomy Portal**](https://mail-api.quadrate.lk) &nbsp;·&nbsp;
-[Upstream project](https://github.com/GagnDeep/mailysend) &nbsp;·&nbsp;
-[Upstream docs](https://mailysend.com/docs)
-
-[![License: MIT](https://img.shields.io/badge/license-MIT-E8500F.svg)](LICENSE)
-[![Runs on Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020.svg)](https://workers.cloudflare.com/)
-[![Also runs on Node 24](https://img.shields.io/badge/also%20runs%20on-Node%2024-3C873A.svg)](https://nodejs.org/)
-
-[Get running](#get-running) · [Microsoft 365](#microsoft-365) · [Production deployment](#production-deployment) · [Architecture](#architecture)
-
-</div>
-
----
-
-## Changes in this fork
-
-- **Microsoft 365 integrations.** Send from approved Exchange Online mailboxes through Microsoft Graph, or connect a Microsoft 365 administrator to review the tenant, roles, and delegated scopes. [Setup for both integrations](#microsoft-365)
-- **Bun and build reliability.** Bun manages dependencies and runs project scripts. Node and Cloudflare builds prerender public pages without initializing storage, and Node preserves queued mail during recovery from an interrupted initial migration.
-- **Production CI/CD.** Cloudflare Workers Builds verifies and deploys pushes to `main`. GitHub Actions provides a manual redeploy. [Production deployment](#production-deployment)
-
----
-
-## Why this exists
-
-You like Resend's API. You do not like that your sending history, your contact list and
-your bounce data live in someone else's account, on their retention policy, at a per-email
-markup over what the bytes actually cost.
-
-Studytomy Portal gives you that API alongside message history, contacts, and analytics in
-your own deployment.
-
-```diff
-  import { Resend } from 'resend'
-- const resend = new Resend(process.env.RESEND_API_KEY)
-+ const resend = new Resend(process.env.MAILYSEND_API_KEY)
-+ // RESEND_BASE_URL=https://your-deployment/v1
-```
-
-The `resend` npm package honours `RESEND_BASE_URL`, so that really is the whole migration —
-no code changes, no rewrite, no lock-in either direction. There is also a first-party
-`mailysend` SDK, and `mailysend/compat` exports a `Resend` class with the same method names
-if you would rather be explicit.
-
----
-
-## What you get
-
-| | |
-|---|---|
-| 📤 **Transactional sending** | `POST /v1/emails`, batches of 100, scheduling 30 days out, idempotency keys, attachments, tags, typed errors |
-| 🔀 **Five transports, one API** | Cloudflare Email Service (default), Amazon SES v2, Resend, generic SMTP, Microsoft Graph — deterministic routing, automatic failover where supported, no vendor lock-in |
-| 📣 **Marketing** | Audiences, contacts, custom properties, CSV import, live segments, broadcasts with A/B testing and holdouts, a preference centre |
-| 🔁 **Automations** | Visual step builder on Cloudflare Workflows — send, wait, branch, tag, webhook — in per-contact or cohort mode |
-| 📥 **Inbound** | Real mailboxes, MIME parsing, reply threading, full-text search, attachments streamed straight to R2 |
-| 📊 **Deliverability** | Delivery events, bounce classification, parsed DMARC aggregate reports, seed-list inbox placement with its source labelled |
-| 👁️ **Analytics** | Opens and clicks with bot / MPP classification, per-domain and per-tag breakdowns, daily rollups, long-term NDJSON archive in R2 |
-| 🤖 **Agents** | A nine-tool MCP server so an assistant can read and draft mail — with a confirmation you approve at `/app/approvals` before anything sends |
-| 🎨 **Templates** | Handlebars, MJML, a restricted JSX AST compiler, versioning with diff and rollback |
-| 🔗 **Webhooks** | HMAC-signed, retried on a queue then a durable tail, every attempt's response stored, replayable |
-| 🔐 **Auth** | Passkeys and single-use recovery codes for the dashboard, Cloudflare Access when you have it, a CLI device flow, hashed API keys for the API, RBAC, invites, audit log — and no password store anywhere |
-| 🚀 **SEO built in** | Prerendered marketing pages, docs, and guides, plus JSON-LD, Open Graph images, `sitemap.xml`, `robots.txt`, and `llms.txt` |
-
----
-
-## Upstream comparisons
-
-### MailySend vs. the hosted services
-
-This is the same matrix the site publishes at [/compare](https://mailysend.com/compare),
-including the last row.
-
-| | **MailySend** | Resend | Amazon SES | SendGrid | Postmark |
-|---|:--|:--|:--|:--|:--|
-| Model | **MIT software, your account** | SaaS | Cloud primitive | SaaS | SaaS |
-| Cost at 100k/mo | **~$40 to Cloudflare** | $90 | ~$10 + your infra | ~$60 | ~$120 |
-| Native Worker binding | **✅** | HTTP only | SDK / HTTP | HTTP only | HTTP only |
-| Automations / drips | **Workflows** | Yes | ❌ | Marketing add-on | ❌ |
-| Live segmentation | **Yes** | Yes | ❌ | Yes | ❌ |
-| Inbound + threading | **Included, free** | Limited | Build it | Parse only | Parse only |
-| Inbox-placement analytics | **Per provider** | Delivery only | CloudWatch | Partial | Strong |
-| Parsed DMARC aggregate reports | **✅** | ❌ | ❌ | ❌ | ❌ |
-| Multi-provider sending + failover | **✅** | ❌ | ❌ | ❌ | ❌ |
-| MCP server for agents | **✅** | ❌ | ❌ | ❌ | ❌ |
-| Data location | **Your account** | Theirs | Your AWS | Theirs | Theirs |
-| **Who is on call** | **You** | Them | AWS | Them | Them |
-
-Resend has grown into a genuinely capable marketing product, and this table says so — the
-rows the artboards originally marked "No" now read the way a prospect would actually find
-them. The thing Resend still cannot be is **yours**. And Postmark measures placement better
-than we do; that row says so too.
-
-### What it costs to send 100,000 emails a month
-
-| | Monthly | Basis |
-|---|---|---|
-| **MailySend + SES** | **$16.20** | $5 Workers Paid + $0.10/1k + ~$1.20 storage/queues/analytics — one config line |
-| **MailySend + Cloudflare** | **$40.15** | $5 Workers Paid + $0.35/1k after the 3,000 included + ~$1.20 — no second account |
-| Resend | $90 | published plan ladder (Pro 100k) |
-| SendGrid | $60 | ≈$0.60 per 1,000 |
-
-Same product either way: same API, same dashboard, same logs, same analytics, same inbound.
-The transport is one line of configuration and you can change it later, so the row to read
-is whichever backend you already have an account with.
-
-Amazon SES on its own is about **$10** at this volume, and it is worth being clear about what
-that buys: an SMTP wire. No dashboard, no event timeline, no segments, no broadcasts, no
-inbound, and CloudWatch where the analytics would be. MailySend runs *on top of* SES for the
-same $0.10 per thousand — that is the first row of this table, not a competitor to it.
-
-Estimates for planning, not a quote — and the same formulas the site's own calculator runs,
-so you can move the slider at [mailysend.com/pricing](https://mailysend.com/pricing) and check
-them. The dashboard also shows your real month-to-date Cloudflare spend next to your send
-volume, so the estimate is answerable to a number.
-
----
-
-## See it running
-
-Everything below is the live deployment at **[mailysend.com](https://mailysend.com)** — one Node
-process behind nginx, or one Worker, from this exact repository. Real traffic, not empty states.
-
-**The overview, on a month of sending**
-
-Sent, delivered, bounced, complained and the hourly curve — with the counts of record coming from
-SQL rollups, never from a sampled analytics store.
-
-<img src=".github/media/dashboard-overview.png" alt="MailySend dashboard overview showing 1,839 sent, 99.3% delivered and an hourly send curve">
-
-**Analytics that names its own denominators**
-
-A 30-day series, delivery grouped by receiving domain and by the tags you set at send time, opens
-and clicks split by who actually generated them, and inbox placement per provider with the source
-of every figure attached.
-
-<img src=".github/media/analytics.png" alt="Analytics page: totals, a 30-day timeseries, breakdowns by domain and tag">
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**Every message, and what happened to it**
-
-The full log with filters that live in the URL, and a drawer per message: state timeline, the SMTP
-conversation, every webhook attempt and its response, and the raw MIME.
-
-<img src=".github/media/logs.png" alt="Message log with delivered, bounced, queued and sending rows">
-
-</td>
-<td width="50%" valign="top">
-
-**One message, all the way down**
-
-<img src=".github/media/log-detail.png" alt="Log drawer showing the state timeline, SMTP transcript and webhook attempts">
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**Domain setup that finishes**
-
-Every DNS record for the active transport, copy-buttoned, with SPF/DKIM/DMARC state and the
-deliverability posture on one page.
-
-<img src=".github/media/domain-detail.png" alt="Domain detail with DNS records and deliverability">
-
-</td>
-<td width="50%" valign="top">
-
-**Broadcasts with a real denominator**
-
-Progress from the coordinator's own counters, and every engagement rate stated over the
-denominator it was actually computed from.
-
-<img src=".github/media/broadcast.png" alt="Broadcast detail with progress and engagement rates">
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**Audiences and live segments**
-
-Contacts, custom properties, CSV import, and segments written in a real query DSL that compiles to
-parameterised SQL.
-
-<img src=".github/media/contacts.png" alt="Contacts and audiences">
-
-</td>
-<td width="50%" valign="top">
-
-**⌘K to anywhere**
-
-Jump to any message, domain, template or doc page. `G L` for logs, `G B` for broadcasts. No screen
-in the product ends in "contact support".
-
-<img src=".github/media/command-palette.png" alt="Command palette searching messages by subject">
-
-</td>
-</tr>
-</table>
-
-<div align="center">
-<img src=".github/media/compare.png" alt="Honest comparisons — including where we lose" width="820">
-<br><em>The comparison page ships the rows where we lose, too. <a href="https://mailysend.com/compare">See it live →</a></em>
-</div>
-
----
-
-## Get running
-
-### Self-host on Cloudflare Workers
-
-Connect your copy of this repository to Workers Builds and use these commands for a new
-self-hosted instance.
-
-| Step | Command |
-|---|---|
-| Build | `bun run build:cf` |
-| Deploy | `bunx wrangler deploy --config apps/app/.output-cf/server/wrangler.json` |
-
-Vite writes the deployable Wrangler config next to the Worker bundle. During Workers Builds,
-the build resolves the D1 and KV bindings and provisions missing queues and storage as
-needed. The deployment credential needs access to the relevant resources. For local
-provisioning and the generic GitHub deployment workflow, see the configuration guide.
-[Workers Builds configuration](docs/CONFIGURATION.md#workers-builds) · [Deployment workflow](.github/workflows/deploy.yml)
-
-Open `/setup` to claim the instance with a passkey. To require a claim code for a public
-instance, set `MS_REQUIRE_CLAIM_CODE=1` before its first request and retrieve the code from
-the Worker logs. [First-run configuration](docs/CONFIGURATION.md#first-run)
-
-The one-click button installs the upstream MailySend project.
-
-[![Deploy upstream MailySend to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
-
-### Self-host on Node.js
-
-Use Bun 1.4.5 for installation and builds, and Node.js 24 to run the server. The Node target
-uses SQLite for storage and queues, the filesystem for blobs, and in-process actors.
+Use **Bun 1.4.5** and **Node.js 24**.
 
 ```bash
 bun install --frozen-lockfile
-bun run build:node
-PORT=8917 node apps/app/node-server.mjs
+bun run dev
 ```
 
-That is the whole command — there is no required environment variable on this path
-either. First boot migrates the database, creates the workspace, generates and stores the
-signing secret, and prints one API key. The key is printed exactly once, because only its
-SHA-256 hash is ever stored. Then open `http://localhost:8917/`, which sends you to
-`/setup` to claim the instance with a passkey.
+Open [localhost:8917](http://localhost:8917/). On a fresh local instance, use `/setup`
+to create an owner passkey. For a built Node server with SQLite, run
+`bun run build:node && bun run start`. To exercise Cloudflare bindings locally, run
+`bun run --filter @mailysend/app preview`.
 
-The first person to reach `/setup` claims it. Set `MS_OWNER_EMAIL=you@your-domain.com` to
-narrow the claim to a single address, `MS_REQUIRE_CLAIM_CODE=1` to have first boot print a
-**claim code** that `/setup` then asks for — the log is the one place it exists, and
-reading the log is the proof — and `MS_SECRET` to a 32-byte hex string if you would rather keep the signing key out of the
-database and be able to rotate it. All optional. The full list is in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+| Task | Command |
+| --- | --- |
+| Lint, typecheck, and run tests | `bun run verify` |
+| Run the test suite | `bun run test` |
+| Generate and embed database migrations | `bun run db:generate` |
+| Build the Worker and static assets | `bun run build:cf` |
 
-The guides, once it is up:
+## Microsoft configuration
 
-| | |
-|---|---|
-| [docs/SENDING.md](docs/SENDING.md) | Choosing and configuring a sending transport |
-| [docs/RECEIVING.md](docs/RECEIVING.md) | Email Routing, the catch-all toggle, mailboxes, the MX preflight, and what `matched_by` means |
-| [docs/MAIL.md](docs/MAIL.md) | The inbox, test mode, and the keyboard |
-| [docs/AUTH.md](docs/AUTH.md) | Every door in, OIDC included |
-| [docs/MCP.md](docs/MCP.md) | The nine agent tools, the confirmation protocol, and how a key scopes an agent |
-| [docs/AGENTS.md](docs/AGENTS.md) | The agent skill, and what to give an agent first |
-| [docs/WEBHOOKS.md](docs/WEBHOOKS.md) | Signature, tolerance, the retry ladder, auto-disable |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Environment variables and bindings |
+1. Set `MS_PUBLIC_URL` to the deployment’s HTTPS origin. For dashboard sign-in,
+   register a single-tenant Entra **Web** application with
+   `<origin>/v1/auth/oidc/callback` and configure `MS_OIDC_*`. The hosted deployment
+   uses Microsoft sign-in for initial owner setup. [Authentication](docs/AUTH.md)
+2. Create a separate Entra application for Graph delivery. Assign Exchange Online
+   `Application Mail.Send` with the intended mailbox scope. Set
+   `MS_GRAPH_TENANT_ID`, `MS_GRAPH_CLIENT_ID`, and the client secret or its Secrets
+   Store binding. Configure the sender list, or enable `MS_GRAPH_TENANT_MAILBOXES=1`
+   for the default workspace in a single-workspace deployment. Exchange must
+   authorize each sender. [Graph setup](docs/MICROSOFT_GRAPH.md)
+3. Open **Microsoft Graph** in the dashboard and use **Test connection** to verify Entra token
+   acquisition. Use **Send Live test** to verify Graph accepts a message.
+   Check the inbox or Exchange message trace for delivery. [Environment variables and bindings](docs/CONFIGURATION.md)
 
-<details>
-<summary><b>Production on Node with PM2 and nginx</b> (used by the upstream demo)</summary>
+## Send an email
+
+Create a Test API key in **API Keys**. Set `MAIL_API_URL` to your instance origin and
+`MAIL_API_KEY` to the key. Use a sender from a domain configured for that instance.
 
 ```bash
-bun run build:node
-pm2 start ecosystem.config.cjs
-pm2 save && pm2 startup
-```
-
-`ecosystem.config.cjs` runs **one** `fork`-mode process on purpose. On Node the Durable
-Objects are in-process actors, and an actor's entire job is to be a single serialisation
-point per key — two processes would each hold their own broadcast cursors and their own
-copy of the daily-quota governor, and the governor would then grant twice what it should.
-
-```nginx
-map $http_x_forwarded_proto $ms_forwarded_proto {
-    ""      $scheme;
-    default $http_x_forwarded_proto;
-}
-
-server {
-    listen 80;
-    server_name your-domain.com;
-    client_max_body_size 200M;
-
-    location / {
-        proxy_pass http://localhost:8917;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Proto $ms_forwarded_proto;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
-
-`X-Forwarded-Proto` is load-bearing: without it every absolute URL the app mints —
-tracking pixels, unsubscribe links, canonical tags — comes out `http://` on an `https`
-site.
-
-</details>
-
-### Try the send API
-
-Create a test API key in **API Keys**. Test sends return message IDs without contacting a
-mail provider. Replace the example URL and key with your instance URL and test key.
-
-```bash
-curl --fail-with-body https://your-deployment/v1/emails \
-  -H "Authorization: Bearer ms_test_..." \
+curl --fail-with-body "$MAIL_API_URL/v1/emails" \
+  -H "Authorization: Bearer $MAIL_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "from": "you@your-domain.com",
-    "to": ["someone@example.com"],
-    "subject": "Hello",
-    "html": "<p>It works.</p>"
-  }'
+  --data '{"from":"sender@example.com","to":["recipient@example.net"],"subject":"API test","text":"Hello"}'
 ```
 
-The `id` comes back **before any provider is contacted**. That is deliberate: the id is
-ours, minted at accept time, so it survives a failover, a provider migration, and a
-provider that loses its own id. `provider_message_id` is recorded later and is queryable,
-but it is never the identity of a message.
+Test keys simulate sending. Live keys submit through the configured transport. The
+API returns an internal message ID for `GET /v1/emails/{id}`. Graph’s `202 Accepted`
+confirms provider acceptance. [Sending reference](docs/SENDING.md)
 
-For live sending, configure a transport and authorize your sender, then create a live
-API key. If delivery stalls, run the CLI diagnostic against that instance.
-[Sending guide](docs/SENDING.md)
+## Cloudflare deployment
 
-```bash
-npx mailysend doctor
-```
+For a new Cloudflare instance, provision the bindings in
+[apps/app/wrangler.jsonc](apps/app/wrangler.jsonc) and follow the
+[Workers deployment guide](docs/CONFIGURATION.md#workers-builds).
 
-It asks all four of the usual questions at once — is the instance claimed, is there a
-transport to hand mail to, does a sending domain actually sign and align, is anything stuck
-in the queue — and prints what it found with the one command that fixes each. A check whose
-question it could not ask reports `unknown` rather than `ok`, and it exits non-zero when
-something is genuinely stopping mail, so it also works as a smoke test after a deploy.
-
-### And then receive something
-
-Sending and receiving are two independent setups on the same domain, and the second one is
-configured in two different places — which is the whole reason the first test message
-usually bounces.
-
-1. **Cloudflare dashboard → Email → Email Routing.** Enable it (Cloudflare publishes the MX
-   records itself), then add a **catch-all** rule whose action is **Send to a Worker**,
-   pointed at this instance's script. That is what delivers the domain's mail to MailySend.
-2. **In MailySend, under the domain's Receiving tab**, create a mailbox — and turn on
-   **Catch-all** on it if you want every address on the domain to land there rather than
-   only the one you named.
-
-Step 1 alone is not enough. Mail for an address with no mailbox and no catch-all is refused
-at the door with a legible `550 5.1.1 No such mailbox`, which is the honest answer to a
-typo and tells a spammer nothing — but it is also exactly what "I bound the catch-all and
-nothing arrived" looks like. **Check receiving** on the domain resolves its MX and says
-which of the two halves is missing, and both outcomes are written to the event timeline
-rather than only to `wrangler tail`.
-
-### Getting into the dashboard
-
-The API takes a key; the dashboard takes a session. A brand-new deployment has no verified
-sending domain, no identity provider and nobody to email, so the first session cannot come
-from any of those. It comes from **claiming the instance**.
-
-**1 — Claim it at `/setup`.** The first person to open it registers a passkey and becomes
-the owner. The claim is a single conditional insert, so two people opening `/setup` at the
-same moment produce exactly one owner — the other is told the instance is already claimed.
-Then it offers, both skippable, adding a sending domain and minting your first API key
-with a live test send.
-
-**2 — Save the recovery codes.** Ten of them, shown once, single-use. They are the way back
-in if the passkey is gone, and the reason removing your last passkey is allowed at all.
-
-**3 — Sign in afterwards with the passkey alone.** No email typed: the credential is
-discoverable, so the browser offers it and `/sign-in` trades the assertion for a session.
-
-Three other doors exist, and the sign-in page renders each one **only when it is actually
-open** — an offered door that answers 501 is worse than no door:
-
-| Door | When it appears | What it needs |
-|---|---|---|
-| **Recovery code** | always | one of the ten codes |
-| **Cloudflare Access** | `MS_ACCESS_TEAM` and `MS_ACCESS_AUD` are set | the assertion is verified against your team's published keys — signature, `iss`, `aud`, `exp` — never merely decoded |
-| **Emailed one-time code** | a sending domain is verified | it is sent through this deployment's own send path, from the domain you marked default |
-
-Until a domain is verified, `POST /v1/auth/otp` answers `202 {"status":"unavailable"}` and
-the page says so, instead of pointing you at an inbox that will never receive anything.
-
-**Locked out?** `npx mailysend claim --url https://your-instance` is the break-glass path,
-and it keeps working after the instance is claimed. It proves control of the deployment
-rather than of an inbox: it writes a one-time nonce into the instance's own database —
-through the Cloudflare D1 API when `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are
-in your environment, otherwise by printing the exact `wrangler d1 execute` command for you
-to run — and then proves it knows that nonce. Only somebody who can write that database
-can produce it. You get a session and a fresh API key.
-
-**On the CLI**, `npx mailysend login` uses a device code: it prints an eight-character code
-and a URL, you approve it at **Settings → Access** in a browser that is already signed
-in, and the CLI receives a full-access key named after the client — revocable from the same
-screen as any other key.
-
-**Moving to your own domain** is done from **Settings → Access**. This matters more
-than it looks: a passkey is bound to a hostname, so changing the host invalidates every
-passkey registered on the old one. The instance stores the hostname each credential was
-registered for, shows you which are still usable, and tells you plainly that you need a
-recovery code and a re-registration on the new host. `mailysend claim` remains the
-guaranteed way in, which is what makes offering the move as a button safe at all.
-
-There is no password store. A self-hosted email platform that invents one is adding the
-single credential most likely to be reused and leaked.
-
-<details>
-<summary><b>Upgrading a deployment that predates the claim flow</b></summary>
-
-Pull and redeploy; the new migration runs itself on the first request. Nothing else is
-required, and nothing you already have is invalidated — existing API keys, sessions,
-domains and messages are untouched.
-
-What changes:
-
-- **An instance with an owner already stays claimed.** The first boot after the upgrade
-  marks any deployment that already has a member as claimed, so `/setup` will not offer
-  your instance to a passer-by. If yours somehow has no member — the common case for a
-  deploy nobody ever managed to sign into — it is unclaimed, and `/setup` is how you
-  finally get in.
-- **`/` now redirects** to `/app` (or `/setup`) on a self-hosted instance. If your
-  deployment is meant to serve the public marketing site at its root, set
-  `MS_LANDING=marketing`.
-- **`/sign-up` is gone**, replaced by `/setup`. The old path redirects.
-- **Add a passkey** from Settings once you are in, and generate recovery codes. Until you
-  do, your only doors are the ones you already had.
-- **Pin your hostname** if you serve the instance on more than one — `MS_PUBLIC_URL`, or
-  Settings → Access — before registering passkeys, since a later host change
-  invalidates them.
-
-</details>
-
----
-
-## Microsoft 365
-
-Studytomy Portal uses separate Microsoft Entra applications for outbound mail and
-administrator sign-in. Configure the integration you need after claiming the workspace.
-
-| Integration | Where to start | What to configure |
-|---|---|---|
-| **Send through Exchange Online** | **Settings → Transports → Microsoft Graph / Microsoft 365** | Authorize the sending app for the approved mailboxes with Exchange Online Application RBAC. Set a dedicated `MS_DATA_KEY` of at least 32 characters before saving the Graph credentials in the dashboard. |
-| **Connect a tenant administrator** | **Settings → Transports → Connect a Microsoft 365 administrator** | Register a single-tenant Entra web app with delegated `User.Read` and set `groupMembershipClaims` to `DirectoryRole`. Add a web redirect URI ending in `/v1/microsoft-365/callback`, using your deployment's HTTPS origin. Configure the deployment's `MS_M365_CONNECT_*` settings. |
-
-The workspace connection records a snapshot of the verified tenant, administrator, roles,
-and delegated scopes. Use **Verify again with Microsoft** to refresh it. The sending
-transport records Graph's `202 Accepted` as provider acceptance. A delivery status requires
-evidence beyond that response.
-[Exchange Online transport setup](docs/MICROSOFT_GRAPH.md) · [Administrator sign-in setup](docs/MICROSOFT_GRAPH.md#connect-a-microsoft-365-administrator-to-a-workspace)
-
----
-
-## Production deployment
-
-The Studytomy deployment serves `mail-api.quadrate.lk` on the `studytomy-mailservice`
-Worker. Cloudflare Workers Builds verifies pushes to `main`, runs `bun run build:cf:production`,
-and deploys the bundle using `apps/app/.output-cf/server/wrangler.production.json`.
-The production build validates the bundle with a Wrangler dry run and reuses the existing
-D1, KV, R2, and queue bindings. After deploy, the pipeline checks that `/v1/health` returns
-`status: operational` and `database: ok`.
-
-The Workers Builds secret `MS_PRODUCTION_DEPLOY_TOKEN` holds the production deploy
-token. It needs **Account → Secrets Store → Write** in addition to its Worker,
-route, and queue permissions because the deployment binds the Entra and Graph
-credentials from Secrets Store. The GitHub Actions fallback deploy token needs
-the same permission. [Cloudflare Secrets Store access control](https://developers.cloudflare.com/secrets-store/access-control/)
-
-GitHub Actions runs lint, typechecking, and tests. To redeploy the current `main` commit
-manually, run the **CI** workflow on `main`. The deployment job reads its Cloudflare
-credential and binding IDs from the `production` environment.
+The hosted Worker, `studytomy-mailservice`, deploys automatically on pushes to
+`main`. The production build uses `bun run build:cf:production` for a Wrangler
+dry run. The deployment token needs **Account Secrets Store Write** to bind the
+Entra and Graph credentials. Verify a release at [`/v1/health`](https://mail-api.quadrate.lk/v1/health).
 [Production build config](scripts/configure-production-worker.mjs) · [CI workflow](.github/workflows/ci.yml)
 
-```bash
-curl --fail-with-body https://mail-api.quadrate.lk/v1/health
-```
+## Code map
 
-The production instance uses Microsoft Entra administrator sign-in for initial setup
-and Microsoft Graph as its default sending transport. To deploy your own instance, use the
-[self-hosted build instructions](#self-host-on-cloudflare-workers).
+| Path | Responsibility |
+| --- | --- |
+| `apps/app` | TanStack Start and React dashboard, Hono API, queue consumers |
+| `packages/db` | Drizzle schema and D1/SQLite migrations |
+| `packages/providers` | Microsoft Graph and other transport adapters |
+| `packages/platform` | Workers and Node runtime adapters |
+| `cli` and `sdks` | CLI and client libraries |
 
----
+Cloudflare uses D1 for relational data, Queues for asynchronous work, R2 for blobs,
+KV for caching and suppressions, and Durable Objects for coordination and rate limits.
 
-## What we are honest about
-
-A deliverability product that overstates what it measures loses credibility permanently.
-These appear in the docs, in the UI, and here.
-
-- **Delivery semantics.** Exactly-once for API acceptance and for state and event
-  accounting. At-least-once for wire delivery, webhook delivery and analytics datapoints.
-  Anyone claiming exactly-once SMTP delivery is lying.
-- **One duplicate source is not fully defensible**: the provider accepted the message and
-  the worker died before the database write. No provider offers an idempotency key for
-  this. It is minimised (`provider_message_id` written first, a 120-second lease) and it is
-  measured and alerted on rather than claimed away.
-- **Inbox placement is not observable from delivery events.** SMTP `250` means accepted,
-  not inboxed. Every placement figure carries `source` (`seed` / `postmaster` / `snds` /
-  `estimate`) and a confidence, and estimates are visibly labelled as estimates.
-- **Open rates are approximate.** Apple Mail Privacy Protection prefetches every pixel.
-  Nothing is discarded — each hit is classified `human` / `mpp` / `proxy_prefetch` /
-  `scanner` / `bot` — charts default to `human`, and the privacy-adjusted rate excludes MPP
-  from both sides of the ratio.
-- **Cloudflare Email Service is in beta**, Workers Paid only, with a daily quota that ramps
-  with reputation and is not published. MailySend *learns* that ceiling (halve on
-  rejection, raise at most 2× after a clean day), so a first large send slows itself down
-  instead of generating thousands of errors and a reputation hit.
-- **Attachment limits are per transport.** Cloudflare caps a message at 5 MiB (25 MiB only
-  to verified destinations); SES at 40 MB. The API returns a typed error naming the active
-  provider's limit rather than failing at the wire.
-- **SMTP ingress cannot run on Workers.** `connect()` is egress-only and there is no
-  inbound TCP listener. `apps/smtp-shim` is a container image. Self-hosters who will not
-  run one can point at Cloudflare's own `smtp.mx.cloudflare.net:465` — but those sends will
-  not appear in MailySend's logs, analytics or webhooks, and the docs say so.
-- **Automations have a real ceiling.** Workflows V2 caps 50,000 concurrent instances.
-  Instance mode (exact per-contact timing) is capped at 40,000 active enrollments and
-  refuses beyond it. Cohort mode is the default at audience scale — one instance per hourly
-  cohort of ≤25,000, which puts 500,000 contacts over a month at roughly 720 instances, at
-  the cost of timing quantised to the cohort clock.
-- **Analytics Engine keeps three months and samples under load.** It is the hot query layer
-  for charts. The count of record is `rollups_daily` in SQL; the archive is NDJSON in R2.
-- **`alerts` and `alert_incidents` are schema, not a feature.** The tables exist and
-  nothing reads or writes them; there is no alerting in the product. They are named here
-  rather than left to be discovered in a schema dump.
-- **One SDK is first-party.** `mailysend` for Node is written and published. The other
-  languages are generated from `/v1/openapi.json` with `openapi-generator` — we ship the
-  spec rather than claim nine hand-maintained SDKs.
-
----
-
-## Architecture
-
-The dashboard uses TanStack Start and React. The app serves the REST API through Hono and
-exposes an MCP server at `/mcp`.
-Cloudflare Workers uses D1 for relational data, KV for caching and suppressions, R2 for
-attachments and archives, and Queues for background processing. The Node target implements
-the same application interfaces using local storage and in-process workers.
-
-```mermaid
-flowchart LR
-    Client[Business application] --> API[Studytomy Portal API]
-    API --> D1[(D1 message data)]
-    API --> R2[(R2 attachments)]
-    API --> Queue[Cloudflare Queues]
-    Queue --> Worker[Sending worker]
-    Worker -->|Acquires app token| Entra[Microsoft Entra ID]
-    Worker -->|Submits mail| Graph[Microsoft Graph]
-    Graph --> Exchange[Exchange Online]
-```
-
-```
-apps/
-  app/          TanStack Start SSR + Hono /v1 + /mcp + every Durable Object
-                + the email() handler + every queue consumer + cron
-  track/        the tracking Worker — /o/*, /c/*, /u/* only, no database binding
-  smtp-shim/    SMTP ingress as a container (Workers cannot listen on a TCP port)
-
-packages/
-  design-tokens/  colour, type and shape — CSS custom properties + Tailwind theme + TS
-  ui/             shadcn primitives rethemed, plus this design's own vocabulary
-  contracts/      Zod schemas → validation, OpenAPI, SDKs and dashboard types
-  core/           ids, the tenancy seams, every durable key, crypto
-  db/             Drizzle schema and one migration set for D1 *and* node:sqlite
-  platform/       the runtime seam: Sql, Kv, Blob, Queue, Actor, Analytics
-  providers/      Cloudflare, SES, Resend, SMTP, and Microsoft Graph adapters
-  events/         one normalized schema, deterministic ids, the state ladder
-  durable/        every actor class
-  segments/       the DSL parser and its parameterised SQL compiler
-  templates/      Handlebars, MJML, a restricted JSX AST, and HTML post-processing
-  workflows/      the automation step interpreter, on Workflows or the scheduler
-  mcp/            the nine-tool MCP server
-  sdk-node/       the `mailysend` npm package + `mailysend/compat`
-cli/              npx mailysend
-```
-
-<details>
-<summary><b>The seven decisions worth knowing</b></summary>
-
-**One codebase, two runtimes.** `packages/platform` defines `Sql`, `Kv`, `Blob`, `Queue`,
-`ActorNamespace` and `Analytics` as deliberate *subsets of the Cloudflare APIs*. The
-Cloudflare adapters are therefore identity casts — zero cost — and the abstraction cannot
-drift, because drifting would mean diverging from the API it is a subset of. D1 and
-`node:sqlite` are the same engine, so one migration set covers both.
-
-**Prefixed ULIDs.** `em_`, `dom_`, `bc_` — time-sortable, so an id doubles as an index range
-key and an R2 partition prefix, and pagination is `WHERE id < ?` rather than an offset.
-
-**A monotonic state ladder.** Every status write is `WHERE state_rank < ?`. Out-of-order and
-duplicate events become no-ops, so the event pipeline needs no ordering guarantees at all.
-
-**Deterministic event identity.**
-`event_id = sha256(provider|provider_message_id|type|recipient|unix_second)`. A redelivered
-webhook produces a byte-identical id and collapses on an `INSERT OR IGNORE`. The timestamp
-is truncated to the second because providers re-serialise sub-second precision between
-retries.
-
-**Deterministic provider routing.** The transport is chosen by `stableHash(email_id)`, so a
-retry always lands on the same provider and cannot double-send across two. Failover happens
-on `transient` and `throttled` errors and **never** on `unknown` — a timeout with an unknown
-outcome means the message may already be on the wire.
-
-**Broadcasts are O(1) at the coordinator.** Preparation splits the recipient set into 32
-contiguous id ranges; the coordinator stores 32 cursors and nothing else. Its write rate is
-~6/second whether the audience is a thousand contacts or half a million.
-
-**Segments recompute without scanning.** Behavioural fields are denormalised columns on
-`contacts`, a write-driven delta covers edits, and an hourly boundary sweep covers the
-genuinely hard case — `last_open < 30d` flips with no write at all — by querying only the
-hour that just expired.
-
-</details>
-
----
-
-## Configuration
-
-The base application can start with defaults. Set the variables for the integrations you
-enable. [Configuration reference](docs/CONFIGURATION.md)
-
-| Variable | Default | What it does |
-|---|---|---|
-| `MS_SECRET` | generated on first boot, stored in `settings` | Signs tracking, unsubscribe and reply tokens. Set it to keep the key out of the database and to be able to rotate it; must be ≥32 characters |
-| `MS_PUBLIC_URL` | learned from the first non-local request | Base URL for every link the app mints. Set it to pin the value, e.g. behind a proxy that rewrites the Host |
-| `MS_TRACKING_URL` | `MS_PUBLIC_URL` | Separate tracking domain, if you have one |
-| `MS_MODE` | `single` | `single` (self-hosted) or `saas` |
-| `MS_DATA_KEY` | `MS_SECRET` for existing credentials | Encrypts stored provider credentials. Set a dedicated key of at least 32 characters before saving Microsoft Graph credentials in the dashboard. |
-| `MS_DEFAULT_PROVIDER` | `cloudflare` | Fallback transport when nothing is configured; `microsoft_graph` fails closed if Graph is unavailable |
-| `MS_M365_CONNECT_TENANT_ID` | — | Directory ID for Microsoft 365 administrator sign-in |
-| `MS_M365_CONNECT_CLIENT_ID` | — | Client ID of the Entra sign-in app |
-| `MS_M365_CONNECT_CLIENT_SECRET` | — | Server-side secret for the Entra sign-in app |
-| `MS_OWNER_EMAIL` | — | Optional and *restrictive*: it does not create an owner, it limits who may claim the instance at `/setup`. Not on the Cloudflare deploy form — set it with `wrangler secret put`. When set, the claim code is not asked for |
-| `MS_REQUIRE_CLAIM_CODE` | off | `1`, `true`, `yes`, `on` or `required` mints a claim code on first boot, prints it to the log and makes `/setup` ask for it. For a URL that is public before you reach `/setup` |
-| `MS_LANDING` | `app` in single mode | What `/` serves. `app` redirects to your dashboard (or `/setup` while unclaimed); `marketing` serves the public site, which is what `mailysend.com` runs |
-| `MS_ACCESS_TEAM` | — | Cloudflare Access team domain, e.g. `acme.cloudflareaccess.com` |
-| `MS_ACCESS_AUD` | — | The Access application's AUD tag. Both are required for Access sign-in |
-| `EVENT_DETAIL` | `on` | `off` stops writing per-event rows and reconstructs timelines from R2 |
-| `PORT` / `MS_DATA_DIR` | `8917` / `./.data` | Node deployments only |
-
-Microsoft Graph environment settings and mailbox-scoped Exchange setup are documented
-in [docs/MICROSOFT_GRAPH.md](docs/MICROSOFT_GRAPH.md).
-
-The dashboard encrypts stored provider credentials with AES-GCM. The API returns their
-configuration status. Follow the transport guide to configure Microsoft Graph with
-deployment secrets instead. [Microsoft Graph transport configuration](docs/MICROSOFT_GRAPH.md#3-configure-the-transport)
-
----
-
-## Development
-
-```bash
-bun install --frozen-lockfile
-bun run dev            # vite dev on :8917
-bun run verify         # lint, typecheck and the suite — the same thing CI runs
-bun run test           # run the test suite
-bun run --filter @mailysend/app preview   # wrangler dev, on Miniflare
-```
-
-[CONTRIBUTING.md](CONTRIBUTING.md) has the rest: what the packages are, the one
-rule the codebase is written around, and what a pull request needs.
-
-The dev cache (`.vite-dev`) and the build outputs (`.output` for Node, `.output-cf` for
-Cloudflare) are separate directories, so a running dev server and a production build never
-contend for the same files.
-
-The check that matters most is `scripts/contract-check.mts`. It boots the server, seeds a
-row of every kind, then reads all 23 dashboard endpoints back **through the dashboard's own
-Zod schemas** — so schema drift surfaces as a failed check rather than as an error card in
-production. Its first version passed while the domains screen was broken, because there was
-no domain to disagree about; seeding first is the fix.
-
-```bash
-node apps/app/node-server.mjs &
-KEY=ms_live_... bun run tsx scripts/contract-check.mts
-```
-
-### Upstream contributions
-
-Studytomy has submitted focused fixes to the source project. [SDK renderer test](https://github.com/GagnDeep/mailysend/pull/7) · [Node queue recovery](https://github.com/GagnDeep/mailysend/pull/8) · [Production prerendering](https://github.com/GagnDeep/mailysend/pull/9)
-
----
-
-## Licence
-
-MIT — see [LICENSE](LICENSE). Do what you like with it, including running it as your own
-hosted service.
-
-<div align="center">
-<br>
-<a href="https://mail-api.quadrate.lk"><b>Studytomy Portal</b></a> · <a href="https://mailysend.com">Upstream MailySend demo</a>
-</div>
+[Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
