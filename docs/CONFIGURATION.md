@@ -193,6 +193,15 @@ figure instead of the delivery-event estimate.
 
 ## Single sign-on (optional)
 
+For Microsoft dashboard sign-in, use the `MS_OIDC_*` group with an explicit
+`https://login.microsoftonline.com/<tenant-guid>/v2.0` issuer and keep auto-provision
+disabled. Register the Web redirect URI `/v1/auth/oidc/callback` on your exact public
+origin. Claim the instance first, then link the Microsoft account from **Settings → Access**
+using a recent sign-in. [Microsoft sign-in setup](AUTH.md#microsoft-work-or-school-accounts)
+
+The administrator snapshot uses `MS_M365_CONNECT_*`. Graph email delivery uses
+the transport settings or `MS_GRAPH_*`. Keep these three Entra registrations separate.
+
 | Variable | Meaning |
 |---|---|
 | `MS_OIDC_ISSUER` | The provider's issuer URL, e.g. `https://acme.okta.com` |

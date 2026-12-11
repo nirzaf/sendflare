@@ -18,6 +18,7 @@ import {
   type Vars,
   withContext,
 } from './base.ts'
+import { compileLogFilters } from './logs.ts'
 
 /**
  * `/v1/emails` — the endpoint the whole product is judged on.
@@ -109,32 +110,23 @@ emails.post('/batch', async (c) => {
 emails.get('/', async (c) => {
   const ctx = c.get('ctx')
   const limit = parseLimit(c.req.query('limit'))
-  const cursor = c.req.query('cursor')
-  const status = c.req.query('status')
-  const search = (c.req.query('q') ?? c.req.query('search'))?.trim()
-  // The pattern's own wildcards are escaped, so a typed `%` searches for a
-  // percent sign instead of widening the search to everything.
-  const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null
+  const cursor = c.req.query('cursor') ?? c.req.query('after')
+  const filters = compileLogFilters(
+    ctx.workspace.id,
+    ctx.actor.environment,
+    new URL(c.req.url).searchParams,
+  )
 
   const rows = await ctx.sql
     .prepare(
       `SELECT id, from_address, to_addresses, subject, status, provider, provider_message_id,
               open_count, click_count, scheduled_at, sent_at, created_at
          FROM messages
-        WHERE workspace_id = ? AND environment = ?
+        WHERE ${filters.where}
           ${cursor ? 'AND id < ?' : ''}
-          ${status ? 'AND status = ?' : ''}
-          ${pattern ? "AND (subject LIKE ? ESCAPE '\\' OR to_addresses LIKE ? ESCAPE '\\' OR from_address LIKE ? ESCAPE '\\')" : ''}
         ORDER BY id DESC LIMIT ?`,
     )
-    .bind(
-      ctx.workspace.id,
-      ctx.actor.environment,
-      ...(cursor ? [cursor] : []),
-      ...(status ? [status] : []),
-      ...(pattern ? [pattern, pattern, pattern] : []),
-      limit + 1,
-    )
+    .bind(...filters.args, ...(cursor ? [cursor] : []), limit + 1)
     .all<MessageRow>()
 
   return json(page(rows.results.map(toEmail), limit))
@@ -147,9 +139,9 @@ emails.get('/:id', async (c) => {
       `SELECT id, from_address, to_addresses, cc_addresses, bcc_addresses, reply_to, subject,
               status, provider, provider_message_id, open_count, click_count, bounce_class,
               smtp_code, smtp_response, error_message, scheduled_at, sent_at, delivered_at, created_at
-         FROM messages WHERE id = ? AND workspace_id = ?`,
+         FROM messages WHERE id = ? AND workspace_id = ? AND environment = ?`,
     )
-    .bind(c.req.param('id'), ctx.workspace.id)
+    .bind(c.req.param('id'), ctx.workspace.id, ctx.actor.environment)
     .first<MessageRow>()
   if (!row) throw apiError('not_found')
 
@@ -176,9 +168,9 @@ emails.patch('/:id', async (c) => {
   // The old due time is part of the shard's key, so the reschedule needs it.
   const previous = await ctx.sql
     .prepare(
-      `SELECT scheduled_at FROM messages WHERE id = ? AND workspace_id = ? AND status = 'scheduled'`,
+      `SELECT scheduled_at FROM messages WHERE id = ? AND workspace_id = ? AND environment = ? AND status = 'scheduled'`,
     )
-    .bind(id, ctx.workspace.id)
+    .bind(id, ctx.workspace.id, ctx.actor.environment)
     .first<{ scheduled_at: string }>()
   if (!previous?.scheduled_at) {
     throw apiError('not_found', {
@@ -188,9 +180,9 @@ emails.patch('/:id', async (c) => {
 
   const res = await ctx.sql
     .prepare(
-      `UPDATE messages SET scheduled_at = ? WHERE id = ? AND workspace_id = ? AND status = 'scheduled'`,
+      `UPDATE messages SET scheduled_at = ? WHERE id = ? AND workspace_id = ? AND environment = ? AND status = 'scheduled'`,
     )
-    .bind(parsed.at.toISOString(), id, ctx.workspace.id)
+    .bind(parsed.at.toISOString(), id, ctx.workspace.id, ctx.actor.environment)
     .run()
   if (res.meta.changes === 0) {
     throw apiError('not_found', {
@@ -226,9 +218,9 @@ const cancelScheduled = async (c: Context<{ Variables: Vars }>, id: string) => {
   const ctx = c.get('ctx')
   const scheduled = await ctx.sql
     .prepare(
-      `SELECT scheduled_at FROM messages WHERE id = ? AND workspace_id = ? AND status = 'scheduled'`,
+      `SELECT scheduled_at FROM messages WHERE id = ? AND workspace_id = ? AND environment = ? AND status = 'scheduled'`,
     )
-    .bind(id, ctx.workspace.id)
+    .bind(id, ctx.workspace.id, ctx.actor.environment)
     .first<{ scheduled_at: string }>()
   if (!scheduled?.scheduled_at) {
     throw apiError('not_found', {
@@ -240,9 +232,9 @@ const cancelScheduled = async (c: Context<{ Variables: Vars }>, id: string) => {
   const res = await ctx.sql
     .prepare(
       `UPDATE messages SET status = 'canceled', state_rank = 80
-        WHERE id = ? AND workspace_id = ? AND status = 'scheduled'`,
+        WHERE id = ? AND workspace_id = ? AND environment = ? AND status = 'scheduled'`,
     )
-    .bind(id, ctx.workspace.id)
+    .bind(id, ctx.workspace.id, ctx.actor.environment)
     .run()
   if (res.meta.changes === 0) {
     throw apiError('not_found', {
@@ -274,9 +266,11 @@ emails.get('/:id/events', async (c) => {
       `SELECT event_id AS id, type, recipient, provider, occurred_at, bounce_class, smtp_code, smtp_response,
               user_agent, ip, link_url, audience_class
          FROM message_events WHERE workspace_id = ? AND message_id = ?
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = message_events.message_id
+             AND m.workspace_id = message_events.workspace_id AND m.environment = ?)
         ORDER BY occurred_at ASC, event_id ASC LIMIT 500`,
     )
-    .bind(ctx.workspace.id, c.req.param('id'))
+    .bind(ctx.workspace.id, c.req.param('id'), ctx.actor.environment)
     .all()
   return json({ object: 'list', data: rows.results })
 })

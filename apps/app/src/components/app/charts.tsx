@@ -15,6 +15,7 @@ import {
 import type {
   BreakdownRecord,
   EngagementSplitRecord,
+  OperationalPoint,
   TimeseriesPointRecord,
 } from '~/lib/api-client.ts'
 import { num } from './format.ts'
@@ -35,6 +36,61 @@ const AXIS_TICK = {
   fontFamily: 'var(--font-mono)',
   fontSize: 11,
 } as const
+
+export function SubmissionChart({ points }: { points: OperationalPoint[] }) {
+  const reducedMotion = usePrefersReducedMotion()
+  const values = points.map((point) => ({
+    ...point,
+    label: point.bucket.slice(5).replace('T', ' '),
+  }))
+  return (
+    <ChartFrame
+      title="Submission and outcomes"
+      height={220}
+      empty={!values.length}
+      caption="Grouped by message creation time in UTC. A submitted message can fail later."
+      table={
+        <DataTable
+          caption="Submission and outcomes"
+          headers={['Time (UTC)', 'Submitted', 'Failed', 'Unknown']}
+          rows={values.map(({ label, submitted, failed, unknown }) => [
+            label,
+            submitted,
+            failed,
+            unknown,
+          ])}
+        />
+      }
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={values}>
+          <CartesianGrid vertical={false} stroke="var(--color-line-soft)" />
+          <XAxis dataKey="label" tick={AXIS_TICK} minTickGap={24} />
+          <YAxis allowDecimals={false} width={40} tick={AXIS_TICK} />
+          <RechartsTooltip contentStyle={TOOLTIP_CONTENT} labelStyle={TOOLTIP_LABEL} />
+          <Bar
+            dataKey="submitted"
+            name="Submitted"
+            fill="var(--color-ink)"
+            isAnimationActive={!reducedMotion}
+          />
+          <Bar
+            dataKey="failed"
+            name="Failed"
+            fill="var(--color-negative)"
+            isAnimationActive={!reducedMotion}
+          />
+          <Bar
+            dataKey="unknown"
+            name="Unknown"
+            fill="var(--color-warning)"
+            isAnimationActive={!reducedMotion}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartFrame>
+  )
+}
 
 const TOOLTIP_CONTENT = {
   background: 'var(--color-card)',

@@ -15,10 +15,12 @@ const dotTone = {
 
 export interface LogRowProps {
   status: Status
+  statusLabel?: string
   /** Already formatted — the row never guesses the reader's timezone. */
   timestamp: string
   recipient: string
   subject: string
+  context?: ReactNode
   /** Renders the expandable panel and, by its presence, the disclosure button. */
   details?: ReactNode
   defaultExpanded?: boolean
@@ -32,9 +34,11 @@ export interface LogRowProps {
 
 export const LogRow = ({
   status,
+  statusLabel,
   timestamp,
   recipient,
   subject,
+  context,
   details,
   defaultExpanded = false,
   selected = false,
@@ -51,12 +55,13 @@ export const LogRow = ({
       <StatusDot tone={dotTone[tone]} size={8} pulse={status === 'sending'} />
       <span className="min-w-0 flex-1 truncate text-left text-[13.5px]">
         {subject} <span className="text-muted-2">— {recipient}</span>
+        {context ? <span className="block truncate text-xs text-muted-2">{context}</span> : null}
       </span>
       {showBadge ? (
-        <StatusBadge status={status} size="sm" hideDot />
+        <StatusBadge status={status} size="sm" hideDot label={statusLabel} />
       ) : (
         <span className="shrink-0 font-mono text-[11.5px] text-muted">
-          {status.replace(/_/g, ' ')}
+          {statusLabel ?? status.replace(/_/g, ' ')}
         </span>
       )}
       <time className="ms-num shrink-0 font-mono text-[11.5px] text-muted-2">{timestamp}</time>

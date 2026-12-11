@@ -219,6 +219,12 @@ const answer = (method: string, path: string, query: Query): unknown => {
       if (first === 'placement-tests') {
         return second ? demo.seedTests.find((t) => t.id === second) : list(demo.seedTests)
       }
+      if (text(query, 'view') === 'operations')
+        return demo.operationalAnalytics(
+          text(query, 'from'),
+          text(query, 'to'),
+          text(query, 'granularity') === 'hour',
+        )
       return demo.analyticsFor(text(query, 'granularity'))
 
     case 'workspace':

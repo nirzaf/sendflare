@@ -361,9 +361,9 @@ describe('Microsoft Graph transport', () => {
 
     const first = provider.send(message())
     const second = provider.send(message())
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(tokens).toBe(1)
+    await vi.waitFor(() => expect(tokens).toBe(1))
     finishToken()
     await Promise.all([first, second])
+    expect(tokens).toBe(1)
   })
 })

@@ -26,7 +26,7 @@ import { num, shortDate } from '~/components/app/format.ts'
 import { Handoff } from '~/components/app/handoff.tsx'
 import { PageHeader } from '~/components/app/page.tsx'
 import { dmarcState } from '~/components/app/readiness.ts'
-import { useApi, useEnvironment } from '~/components/app/scope.tsx'
+import { useApi, useCanManageSending, useEnvironment } from '~/components/app/scope.tsx'
 import { EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import { transportLabel } from '~/components/app/transports.ts'
 import type { DomainIdentityRecord, DomainRecord } from '~/lib/api-client.ts'
@@ -39,6 +39,7 @@ export const Route = createFileRoute('/app/domains/')({
 })
 
 function Domains() {
+  const canManage = useCanManageSending()
   const api = useApi()
   const environment = useEnvironment()
   const [wizardOpen, setWizardOpen] = useState(false)
@@ -107,7 +108,7 @@ function Domains() {
         title="Sending domains"
         description="A domain sends once its DNS records resolve to what we published. Verification reads DNS from our side, so it is the receiver's view rather than yours."
         actions={
-          <Button size="sm" onClick={() => setWizardOpen(true)}>
+          <Button size="sm" disabled={!canManage} onClick={() => setWizardOpen(true)}>
             <Plus aria-hidden="true" />
             Add domain
           </Button>
@@ -127,7 +128,11 @@ function Domains() {
           icon={Globe}
           title="No sending domains yet"
           description="Mail needs a domain you control, signed with DKIM and aligned with SPF. Setup is three DNS records and a check."
-          action={{ label: 'Add your first domain', onClick: () => setWizardOpen(true) }}
+          action={
+            canManage
+              ? { label: 'Add your first domain', onClick: () => setWizardOpen(true) }
+              : { label: 'Open overview', href: '/app' }
+          }
           secondaryAction={{ label: 'How verification works', href: '/docs#domains' }}
         />
       ) : (

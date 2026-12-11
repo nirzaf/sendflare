@@ -75,7 +75,8 @@ instance.get('/', async () => {
       device: true,
       // Rendered only when all three of issuer, client id and secret are set,
       // so the button on the sign-in page is never a button that cannot work.
-      oidc: oidcSet !== null,
+      oidc: Boolean(oidcSet && (!oidcSet.tenantId || claimed)),
+      microsoft: Boolean(claimed && oidcSet?.tenantId),
       oidc_label: oidcSet?.label ?? null,
     },
     sending: {

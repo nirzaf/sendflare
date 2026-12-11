@@ -20,15 +20,17 @@ import type { Env } from './env.ts'
 
 /** Long enough for a person to find their security key; short enough to be useless later. */
 const CHALLENGE_TTL_MS = 5 * 60_000
+type ChallengeKind = 'register' | 'authenticate' | 'microsoft_oidc'
 
 export const relyingParty = (env: Env): RelyingParty => relyingPartyFrom(env.MS_PUBLIC_URL)
 
 export async function storeChallenge(
   sql: Sql,
   challenge: string,
-  kind: 'register' | 'authenticate',
+  kind: ChallengeKind,
   rpId: string,
   userId?: string,
+  ttlMs = CHALLENGE_TTL_MS,
 ): Promise<void> {
   await sql
     .prepare(
@@ -41,7 +43,7 @@ export async function storeChallenge(
       userId ?? null,
       kind,
       rpId,
-      new Date(Date.now() + CHALLENGE_TTL_MS).toISOString(),
+      new Date(Date.now() + ttlMs).toISOString(),
       new Date().toISOString(),
     )
     .run()
@@ -58,7 +60,7 @@ export async function storeChallenge(
 export async function consumeChallenge(
   sql: Sql,
   challenge: string,
-  kind: 'register' | 'authenticate',
+  kind: ChallengeKind,
 ): Promise<{ userId: string | null; rpId: string } | null> {
   const row = await sql
     .prepare(

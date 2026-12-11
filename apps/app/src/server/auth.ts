@@ -1,12 +1,5 @@
 import { ApiError, apiError } from '@mailysend/contracts'
-import {
-  type Actor,
-  DEFAULT_WORKSPACE,
-  hashApiKey,
-  KV_TTL,
-  kvKey,
-  timingSafeEqual,
-} from '@mailysend/core'
+import { type Actor, hashApiKey, KV_TTL, kvKey, timingSafeEqual } from '@mailysend/core'
 import type { Kv, Sql } from '@mailysend/platform'
 import type { Env } from './env.ts'
 
@@ -82,19 +75,25 @@ export async function actorFromApiKey(token: string, sql: Sql, cache: Kv): Promi
  * deployment's own sending path), the hosted product uses a session cookie
  * backed by `memberships`.
  */
-export async function actorFromSession(request: Request, sql: Sql): Promise<Actor | null> {
+export async function dashboardSession(request: Request, sql: Sql) {
   const cookie = request.headers.get('cookie') ?? ''
   const match = /(?:^|;\s*)ms_session=([^;]+)/.exec(cookie)
   if (!match?.[1]) return null
-  const token = decodeURIComponent(match[1])
+  let token: string
+  try {
+    token = decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
 
   // The session id *is* the hash of the cookie value, so the table holds
   // nothing that could be replayed as a cookie if it ever leaked.
   const row = await sql
     .prepare(
-      `SELECT s.id, s.user_id, s.expires_at, m.workspace_id, m.role
+      `SELECT s.id, s.user_id, s.expires_at, s.created_at, m.workspace_id, m.role
          FROM sessions s
-         LEFT JOIN memberships m ON m.user_id = s.user_id AND m.workspace_id = s.workspace_id
+         JOIN memberships m ON m.user_id = s.user_id AND m.workspace_id = s.workspace_id
+         JOIN users u ON u.id = s.user_id
         WHERE s.id = ?`,
     )
     .bind(await hashApiKey(token))
@@ -102,11 +101,27 @@ export async function actorFromSession(request: Request, sql: Sql): Promise<Acto
       id: string
       user_id: string
       expires_at: string
-      workspace_id: string | null
-      role: string | null
+      created_at: string
+      workspace_id: string
+      role: NonNullable<Actor['role']>
     }>()
+  return row && Date.parse(row.expires_at) > Date.now() ? row : null
+}
+
+export async function actorFromSession(request: Request, sql: Sql): Promise<Actor | null> {
+  const row = await dashboardSession(request, sql)
   if (!row) return null
-  if (Date.parse(row.expires_at) < Date.now()) return null
+  const requestedWorkspace = request.headers.get('ms-workspace')
+  const membership =
+    requestedWorkspace && requestedWorkspace !== row.workspace_id
+      ? await sql
+          .prepare(
+            'SELECT workspace_id, role FROM memberships WHERE user_id = ? AND workspace_id = ?',
+          )
+          .bind(row.user_id, requestedWorkspace)
+          .first<{ workspace_id: string; role: NonNullable<Actor['role']> }>()
+      : row
+  if (!membership) return null
 
   // The environment switch, honoured at last.
   //
@@ -118,11 +133,11 @@ export async function actorFromSession(request: Request, sql: Sql): Promise<Acto
   // is fixed by the key prefix and that is the whole point of two key families.
   const requested = request.headers.get('ms-environment')
   return {
-    workspaceId: row.workspace_id ?? DEFAULT_WORKSPACE,
+    workspaceId: membership.workspace_id,
     userId: row.user_id,
     environment: requested === 'test' ? 'test' : 'live',
     scopes: ['*'],
-    role: (row.role as Actor['role']) ?? 'owner',
+    role: membership.role,
   }
 }
 

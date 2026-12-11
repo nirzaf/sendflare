@@ -6,6 +6,10 @@ an Exchange mailbox that has been explicitly allowlisted in the workspace.
 
 ## 1. Register the application
 
+Use a separate Entra registration for the sending transport. Dashboard sign-in uses
+`MS_OIDC_*` and account linking, while the administrator snapshot uses `MS_M365_CONNECT_*`
+and its own delegated registration. [Microsoft dashboard sign-in](AUTH.md#microsoft-work-or-school-accounts)
+
 Create a single-tenant app registration in Microsoft Entra ID. Record its
 **Directory (tenant) ID** and **Application (client) ID**, then create a client
 secret and copy its value into a secret manager. Studytomy Portal exchanges
@@ -118,10 +122,10 @@ only environment fallback; a missing or invalid Graph configuration fails
 closed rather than switching to another transport. See
 [CONFIGURATION.md](CONFIGURATION.md) for deployment variables.
 
-Use **Test connection** to check Entra token acquisition. It does not establish
-Exchange permission to send from a mailbox. Use **Send test email** to send one
-explicit live message to an address you control and verify Exchange
-authorization. That action is a real email send.
+Use **Test connection** to check Entra token acquisition. To verify Exchange sender
+authorization, select **Live**, enter an address you control, and confirm the sender and
+recipient in the **Send test email** dialog. For request-flow testing without provider
+submission, use a Test API key or the dashboard's **Overview → Send test email** action.
 
 ## 4. Set up the sending domain in Microsoft 365
 

@@ -18,7 +18,7 @@ export interface AuthFooterLink {
 export interface AuthLayoutProps {
   children: ReactNode
   /** The dark right-hand column, which differs entirely between the two pages. */
-  panel: ReactNode
+  panel?: ReactNode
   footerLinks: AuthFooterLink[]
   /** Sign-in's form column is 400px; the setup wizard needs 430px for its DNS block. */
   formWidth?: string
@@ -40,11 +40,23 @@ export const AuthLayout = ({
 }: AuthLayoutProps) => (
   <PageShell
     chrome={false}
-    className="grid min-h-dvh grid-cols-[repeat(auto-fit,minmax(340px,1fr))] bg-paper"
+    className={cn(
+      'min-h-dvh bg-paper',
+      panel
+        ? 'grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))]'
+        : 'grid place-items-center px-4 py-8',
+    )}
   >
-    <div className="flex min-w-0 flex-col p-[clamp(28px,5vw,64px)]">
-      <Wordmark size="sm" className="mb-auto" />
-      <div className={cn('my-12 w-full', formWidth)}>{children}</div>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col',
+        panel
+          ? 'p-[clamp(28px,5vw,64px)]'
+          : 'w-full max-w-[480px] rounded-xl border border-line bg-card p-5 sm:p-8',
+      )}
+    >
+      <Wordmark size="sm" className="mb-auto" product={panel ? undefined : 'Studytomy Portal'} />
+      <div className={cn('w-full', panel ? 'my-12' : 'my-8', formWidth)}>{children}</div>
       <nav aria-label="Supporting links" className="flex flex-wrap items-center gap-5 text-[13px]">
         {footerLinks.map((link) => (
           <a key={link.href} href={link.href} className="text-muted-2 no-underline hover:text-ink">
@@ -54,9 +66,11 @@ export const AuthLayout = ({
         <span className="text-muted-2">MIT licensed</span>
       </nav>
     </div>
-    <aside className="flex min-w-0 flex-col justify-center gap-6 bg-ink p-[clamp(28px,5vw,64px)] text-paper">
-      {panel}
-    </aside>
+    {panel ? (
+      <aside className="flex min-w-0 flex-col justify-center gap-6 bg-ink p-[clamp(28px,5vw,64px)] text-paper">
+        {panel}
+      </aside>
+    ) : null}
   </PageShell>
 )
 

@@ -85,6 +85,13 @@
       "when": 1796942491773,
       "tag": "0011_microsoft_graph_submission",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796987028632,
+      "tag": "0012_microsoft_external_identities",
+      "breakpoints": true
     }
   ]
 }

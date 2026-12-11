@@ -31,7 +31,7 @@ import { PageHeader, PageSection } from '~/components/app/page.tsx'
 import { useApi, useEnvironment } from '~/components/app/scope.tsx'
 import { DetailSkeleton, ErrorState } from '~/components/app/states.tsx'
 import { qk } from '~/lib/query.ts'
-import { toBadgeStatus } from '~/routes/app/index.tsx'
+import { emailStatusLabel, toBadgeStatus } from '~/routes/app/index.tsx'
 import { appHead } from '~/seo'
 
 /**
@@ -45,7 +45,7 @@ export const Route = createFileRoute('/app/emails/$emailId')({
   component: EmailDetail,
 })
 
-const CANCELLABLE = new Set(['queued', 'scheduled'])
+const CANCELLABLE = new Set(['scheduled'])
 
 const addresses = (value: string[] | null | undefined): string =>
   value && value.length > 0 ? value.join(', ') : '—'
@@ -139,7 +139,10 @@ function EmailDetail() {
   // a failed send read as "failed / unassigned" with no cause anywhere on the
   // screen. It is the first thing on the page now, because it is the only thing
   // the reader came here for.
-  const failure = message.last_event === 'failed' ? (message.error ?? null) : null
+  const failure =
+    message.last_event === 'failed' || message.last_event === 'unknown'
+      ? (message.error ?? null)
+      : null
 
   return (
     <>
@@ -148,7 +151,11 @@ function EmailDetail() {
         title={message.subject || '(no subject)'}
         description={
           <span className="flex flex-wrap items-center gap-2.5">
-            <StatusBadge status={toBadgeStatus(message.last_event)} size="sm" />
+            <StatusBadge
+              status={toBadgeStatus(message.last_event)}
+              label={emailStatusLabel(message.provider, message.last_event)}
+              size="sm"
+            />
             <MonoChip size="sm">{message.id}</MonoChip>
             <CopyValue value={message.id} label="message id" truncate={false} />
           </span>
@@ -230,7 +237,10 @@ function EmailDetail() {
             />
             <KeyValue
               label="Provider message id"
-              value={message.provider_message_id ?? 'not assigned yet'}
+              value={
+                message.provider_message_id ??
+                (message.provider === 'microsoft_graph' ? 'Not returned' : 'not assigned yet')
+              }
               mono
             />
             {failure ? <KeyValue label="Failure" value={failure} mono /> : null}

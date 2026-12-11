@@ -24,7 +24,7 @@ import type { Column } from '~/components/app/data-table.tsx'
 import { DataTable } from '~/components/app/data-table.tsx'
 import { shortDate } from '~/components/app/format.ts'
 import { PageHeader } from '~/components/app/page.tsx'
-import { useApi, useEnvironment } from '~/components/app/scope.tsx'
+import { useApi, useCanManageSending, useEnvironment } from '~/components/app/scope.tsx'
 import { SecretOnceDialog } from '~/components/app/secret-once.tsx'
 import { EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import type { WebhookRecord } from '~/lib/api-client.ts'
@@ -132,6 +132,7 @@ export const SIGNATURE_FOOTNOTE =
   'Reject anything whose timestamp is more than 300 seconds from your clock. The timestamp is inside the signed payload, so a delivery captured off the wire cannot be replayed at you later: changing t breaks the signature, and keeping it puts the request outside the tolerance window.'
 
 function Webhooks() {
+  const canManage = useCanManageSending()
   const api = useApi()
   const environment = useEnvironment()
   const [createOpen, setCreateOpen] = useState(false)
@@ -212,7 +213,7 @@ function Webhooks() {
         title="Webhooks"
         description="Every event we record can be pushed to an endpoint you control. Deliveries are signed, retried with backoff, and every attempt is kept."
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" disabled={!canManage} onClick={() => setCreateOpen(true)}>
             <Plus aria-hidden="true" />
             Add endpoint
           </Button>
@@ -242,7 +243,11 @@ function Webhooks() {
           icon={Braces}
           title="No webhook endpoints"
           description="Point one at your app to get delivery, bounce and complaint events as they happen rather than polling the log."
-          action={{ label: 'Add your first endpoint', onClick: () => setCreateOpen(true) }}
+          action={
+            canManage
+              ? { label: 'Add your first endpoint', onClick: () => setCreateOpen(true) }
+              : { label: 'Open overview', href: '/app' }
+          }
           secondaryAction={{ label: 'Event reference', href: '/docs#webhooks' }}
         />
       ) : (

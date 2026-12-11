@@ -88,6 +88,12 @@ export function compileLogFilters(
     args.push(provider)
   }
 
+  const sender = q.get('sender')?.trim()
+  if (sender) {
+    clauses.push('from_address = ? COLLATE NOCASE')
+    args.push(sender)
+  }
+
   const broadcastId = q.get('broadcast_id')
   if (broadcastId) {
     clauses.push('broadcast_id = ?')
@@ -131,16 +137,18 @@ export function compileLogFilters(
   }
   const to = q.get('to')
   if (to) {
-    const at = Date.parse(to)
+    const at = Date.parse(to) + (/^\d{4}-\d{2}-\d{2}$/.test(to) ? 86_400_000 - 1 : 0)
     if (Number.isNaN(at)) throw apiError('validation_error', { param: 'to' })
     clauses.push('id <= ?')
     args.push(idUpperBound('email', at))
   }
 
-  const search = q.get('search') ?? q.get('q')
+  const search = (q.get('q') ?? q.get('search'))?.trim()
   if (search) {
-    clauses.push('(subject LIKE ? OR to_addresses LIKE ? OR from_address LIKE ?)')
-    const pattern = `%${search}%`
+    clauses.push(
+      "(subject LIKE ? ESCAPE '\\' OR to_addresses LIKE ? ESCAPE '\\' OR from_address LIKE ? ESCAPE '\\')",
+    )
+    const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`
     args.push(pattern, pattern, pattern)
   }
 
@@ -243,8 +251,10 @@ logs.get('/:id', async (c) => {
   const id = c.req.param('id')
 
   const row = await ctx.sql
-    .prepare(`SELECT ${LOG_COLUMNS} FROM messages WHERE id = ? AND workspace_id = ?`)
-    .bind(id, ctx.workspace.id)
+    .prepare(
+      `SELECT ${LOG_COLUMNS} FROM messages WHERE id = ? AND workspace_id = ? AND environment = ?`,
+    )
+    .bind(id, ctx.workspace.id, ctx.actor.environment)
     .first<LogRow>()
   if (!row) throw apiError('not_found')
 

@@ -1,14 +1,10 @@
-import { Button, Input, Label, StatusDot } from '@mailysend/ui'
+import { Button, Input, Label } from '@mailysend/ui'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
-import {
-  AUTH_LINK,
-  AUTH_LINK_STRONG,
-  AuthLayout,
-  AuthPre,
-} from '~/components/marketing/auth-layout.tsx'
+import { AUTH_LINK, AUTH_LINK_STRONG, AuthLayout } from '~/components/marketing/auth-layout.tsx'
 import { DEPLOY_DURATION } from '~/components/marketing/deploy.tsx'
-import { failure, type Instance, postJson, useInstance } from '~/lib/instance.ts'
+import { dashboardReturnPath, microsoftSignInNotices } from '~/lib/auth-navigation.ts'
+import { failure, postJson, useInstance } from '~/lib/instance.ts'
 import { assertPasskey, PasskeyError, passkeysSupported } from '~/lib/passkey.ts'
 import { breadcrumbSchema, DEPLOY_URL, pageHead } from '~/seo'
 
@@ -24,19 +20,21 @@ import { breadcrumbSchema, DEPLOY_URL, pageHead } from '~/seo'
  * worse than no door: the person trying to get in spends their time on it.
  */
 export const Route = createFileRoute('/sign-in')({
-  // `?next=` is where the dashboard redirect parks the page you were aiming
-  // for. Validated rather than trusted: a `next` pointing at another origin is
-  // an open redirect, so anything that is not a same-site path is dropped.
-  validateSearch: (search: Record<string, unknown>): { next?: string } => {
-    const next = typeof search.next === 'string' ? search.next : undefined
-    return next?.startsWith('/') && !next.startsWith('//') ? { next } : {}
-  },
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { next?: string; microsoft?: keyof typeof microsoftSignInNotices } => ({
+    next: dashboardReturnPath(search.next),
+    microsoft:
+      typeof search.microsoft === 'string' &&
+      Object.hasOwn(microsoftSignInNotices, search.microsoft)
+        ? (search.microsoft as keyof typeof microsoftSignInNotices)
+        : undefined,
+  }),
   head: () =>
     pageHead({
       title: 'Sign in',
       description:
-        'Sign in to your own MailySend instance with a passkey. The dashboard runs on your ' +
-        'domain — there is no MailySend account and no credentials we can lose.',
+        'Sign in to Studytomy Portal with your linked Microsoft work or school account or an available local sign-in method.',
       path: '/sign-in',
       image: '/og/sign-in.png',
       jsonLd: [breadcrumbSchema([{ name: 'Sign in', path: '/sign-in' }])],
@@ -50,19 +48,17 @@ const FOOTER_LINKS = [
   { label: 'Security', href: '/resources#security' },
 ]
 
-const PANEL_POINTS = [
-  'No MailySend account exists — there is nothing for us to breach.',
-  'A passkey cannot be phished and never leaves your device.',
-  'Roles: owner, developer, marketer, read-only — with an audit log.',
-]
-
 type Mode = 'choose' | 'code-sent' | 'recovery'
 
 function SignInPage() {
-  const { next } = Route.useSearch()
+  const { next, microsoft } = Route.useSearch()
   const navigate = useNavigate()
   const state = useInstance()
   const instance = state.status === 'ready' ? state.instance : null
+  const microsoftEnabled = instance?.auth.microsoft === true
+  const microsoftUrl = next
+    ? `/v1/auth/oidc/start?${new URLSearchParams({ next })}`
+    : '/v1/auth/oidc/start'
 
   const [mode, setMode] = useState<Mode>('choose')
   const [email, setEmail] = useState('')
@@ -138,15 +134,103 @@ function SignInPage() {
       done()
     }, 'Access sign-in failed.')
 
+  const fallback = (
+    <div className="flex flex-col">
+      {passkeysSupported() ? (
+        <Button
+          type="button"
+          onClick={signInWithPasskey}
+          disabled={busy}
+          className="h-[52px] w-full rounded-md text-[15px]"
+        >
+          {busy ? 'Waiting for your device…' : 'Sign in with a passkey'}
+        </Button>
+      ) : (
+        <p className="m-0 mb-2 text-[14px] leading-[1.6] text-muted">
+          This browser cannot use a passkey. Use a recovery code, or a browser that can.
+        </p>
+      )}
+
+      {/* Rendered only when the instance says Access is configured. */}
+      {instance?.auth.access ? (
+        <>
+          <Divider label="or" />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={signInWithAccess}
+            disabled={busy}
+            className="h-[50px] w-full rounded-md text-[15px]"
+          >
+            Continue with Cloudflare Access
+          </Button>
+        </>
+      ) : null}
+
+      {/*
+            Single sign-on, offered only when the instance reports a complete
+            OIDC configuration — the same rule that removed the Access button
+            from instances that had never configured Access. This is a plain
+            link rather than a fetch: the flow is a top-level redirect and has
+            to be one, so the provider can set its own cookies and show its own
+            consent screen.
+          */}
+      {instance?.auth.oidc && !microsoftEnabled ? (
+        <>
+          <Divider label="or" />
+          <Button asChild variant="outline" className="h-[50px] w-full rounded-md text-[15px]">
+            <a href="/v1/auth/oidc/start">
+              Continue with {instance.auth.oidc_label ?? 'single sign-on'}
+            </a>
+          </Button>
+        </>
+      ) : null}
+
+      {/* Likewise the emailed code: offered only when mail can be sent. */}
+      {instance?.auth.otp ? (
+        <>
+          <Divider label="or email a one-time code" />
+          <form onSubmit={submitEmail} className="flex flex-col">
+            <Label htmlFor="signin-email" className="mb-[7px]">
+              Work email
+            </Label>
+            <Input
+              id="signin-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@your-domain.dev"
+              className="mb-3.5 h-[50px] rounded-md"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={busy}
+              className="h-[50px] w-full rounded-md text-[15px]"
+            >
+              {busy ? 'Sending…' : 'Email me a code'}
+            </Button>
+          </form>
+        </>
+      ) : null}
+
+      <TextButton onClick={() => setMode('recovery')}>Use a recovery code</TextButton>
+    </div>
+  )
+
   // An instance nobody has claimed has nothing to sign in to yet.
   if (instance && !instance.claimed) return <Unclaimed />
 
   return (
-    <AuthLayout footerLinks={FOOTER_LINKS} panel={<Panel instance={instance} />}>
-      <h1 className="ms-display-2 m-0 mb-2.5">Sign in to your instance</h1>
+    <AuthLayout footerLinks={FOOTER_LINKS}>
+      <h1 className="ms-display-2 m-0 mb-2.5">Sign in</h1>
       <p className="m-0 mb-7 text-[15.5px] leading-[1.6] text-muted">
-        Your dashboard lives on your own domain. We never see these credentials — they never leave
-        this deployment.
+        {microsoftEnabled
+          ? 'Use the work or school account you linked in Studytomy Portal.'
+          : 'Choose a sign-in method for your Studytomy Portal workspace.'}
       </p>
 
       {instance?.previous_public_url ? (
@@ -158,12 +242,12 @@ function SignInPage() {
         </p>
       ) : null}
 
-      {error ? (
+      {error || microsoft ? (
         <p
           role="alert"
           className="mb-5 rounded-md border border-warm-border bg-accent-soft px-3.5 py-3 text-[14.5px] text-warning"
         >
-          {error}
+          {error ?? (microsoft ? microsoftSignInNotices[microsoft] : null)}
         </p>
       ) : null}
 
@@ -244,91 +328,39 @@ function SignInPage() {
             Back
           </TextButton>
         </form>
-      ) : (
-        <div className="flex flex-col">
-          {passkeysSupported() ? (
-            <Button
-              type="button"
-              onClick={signInWithPasskey}
-              disabled={busy}
-              className="h-[52px] w-full rounded-md text-[15px]"
+      ) : state.status === 'loading' ? (
+        <p role="status" className="text-sm text-muted">
+          Checking sign-in methods…
+        </p>
+      ) : microsoftEnabled ? (
+        <div className="flex flex-col gap-4">
+          <Button asChild className="h-[50px] w-full gap-3">
+            <a
+              href={microsoftUrl}
+              aria-disabled={busy}
+              onClick={(event) => {
+                if (busy) event.preventDefault()
+                else setBusy(true)
+              }}
             >
-              {busy ? 'Waiting for your device…' : 'Sign in with a passkey'}
-            </Button>
-          ) : (
-            <p className="m-0 mb-2 text-[14px] leading-[1.6] text-muted">
-              This browser cannot use a passkey. Use a recovery code, or a browser that can.
-            </p>
-          )}
-
-          {/* Rendered only when the instance says Access is configured. */}
-          {instance?.auth.access ? (
-            <>
-              <Divider label="or" />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={signInWithAccess}
-                disabled={busy}
-                className="h-[50px] w-full rounded-md text-[15px]"
-              >
-                Continue with Cloudflare Access
-              </Button>
-            </>
-          ) : null}
-
-          {/*
-            Single sign-on, offered only when the instance reports a complete
-            OIDC configuration — the same rule that removed the Access button
-            from instances that had never configured Access. This is a plain
-            link rather than a fetch: the flow is a top-level redirect and has
-            to be one, so the provider can set its own cookies and show its own
-            consent screen.
-          */}
-          {instance?.auth.oidc ? (
-            <>
-              <Divider label="or" />
-              <Button asChild variant="outline" className="h-[50px] w-full rounded-md text-[15px]">
-                <a href="/v1/auth/oidc/start">
-                  Continue with {instance.auth.oidc_label ?? 'single sign-on'}
-                </a>
-              </Button>
-            </>
-          ) : null}
-
-          {/* Likewise the emailed code: offered only when mail can be sent. */}
-          {instance?.auth.otp ? (
-            <>
-              <Divider label="or email a one-time code" />
-              <form onSubmit={submitEmail} className="flex flex-col">
-                <Label htmlFor="signin-email" className="mb-[7px]">
-                  Work email
-                </Label>
-                <Input
-                  id="signin-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@your-domain.dev"
-                  className="mb-3.5 h-[50px] rounded-md"
-                />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  disabled={busy}
-                  className="h-[50px] w-full rounded-md text-[15px]"
-                >
-                  {busy ? 'Sending…' : 'Email me a code'}
-                </Button>
-              </form>
-            </>
-          ) : null}
-
-          <TextButton onClick={() => setMode('recovery')}>Use a recovery code</TextButton>
+              <span aria-hidden="true" className="grid size-4 shrink-0 grid-cols-2 gap-px">
+                <span className="bg-[#f25022]" />
+                <span className="bg-[#7fba00]" />
+                <span className="bg-[#00a4ef]" />
+                <span className="bg-[#ffb900]" />
+              </span>
+              {busy ? 'Connecting to Microsoft…' : 'Continue with Microsoft'}
+            </a>
+          </Button>
+          <details className="rounded-lg border border-line px-4 py-3">
+            <summary className="cursor-pointer text-sm font-medium text-ink">
+              Other sign-in methods
+            </summary>
+            <div className="pt-4">{fallback}</div>
+          </details>
         </div>
+      ) : (
+        fallback
       )}
 
       <p className="mt-[26px] border-t border-line pt-[22px] text-[14.5px] leading-[1.7] text-muted">
@@ -385,7 +417,7 @@ const TextButton = ({ onClick, children }: { onClick: () => void; children: stri
 
 function Unclaimed() {
   return (
-    <AuthLayout footerLinks={FOOTER_LINKS} panel={<Panel instance={null} />}>
+    <AuthLayout footerLinks={FOOTER_LINKS}>
       <h1 className="ms-display-2 m-0 mb-2.5">This instance has no owner yet</h1>
       <p className="m-0 mb-7 text-[15.5px] leading-[1.6] text-muted">
         Nothing to sign in to until somebody claims it. If this is your deployment, claim it now —
@@ -395,63 +427,5 @@ function Unclaimed() {
         <a href="/setup">Claim this instance</a>
       </Button>
     </AuthLayout>
-  )
-}
-
-/**
- * The instance summary, from the instance.
- *
- * Every line here used to be a constant in this file: `mail.acme.dev`,
- * `jwt ok` for Access on deployments that had none, `region eu`, a fabricated
- * key fingerprint, and `v1.8.2` against a repository at 0.1.0.
- */
-function Panel({ instance }: { instance: Instance | null }) {
-  const host = instance ? new URL(instance.public_url).host : '…'
-  return (
-    <>
-      <p className="ms-eyebrow m-0 text-accent-on-dark">WHAT YOU’RE SIGNING INTO</p>
-      <AuthPre>
-        <div>
-          {'HOST '}
-          <span className="text-code-green">{host}</span>
-          {'  your Worker'}
-        </div>
-        <div>
-          {'AUTH '}
-          <span className="text-code-green">passkey</span>
-          {instance?.auth.access ? ' · access' : ''}
-          {instance?.auth.oidc ? ' · sso' : ''}
-          {instance?.auth.otp ? ' · email code' : ''}
-        </div>
-        <div>
-          {'SEND '}
-          <span className="text-code-green">
-            {instance ? `${instance.sending.verified_domains} verified domain(s)` : '…'}
-          </span>
-        </div>
-        <div>
-          {'KEYS '}
-          <span className="text-code-green">local</span>
-          {'  your secrets'}
-        </div>
-      </AuthPre>
-      <ul className="m-0 flex list-none flex-col gap-3.5 p-0 text-[15px] leading-[1.65] text-on-dark-3">
-        {PANEL_POINTS.map((point) => (
-          <li key={point} className="flex gap-[11px]">
-            <span aria-hidden="true" className="font-bold text-accent-on-dark">
-              ·
-            </span>
-            {point}
-          </li>
-        ))}
-      </ul>
-      {instance ? (
-        <p className="m-0 inline-flex items-center gap-2.5 self-start rounded-pill border border-dark-line px-3.5 py-2 text-[13px] text-on-dark-2">
-          <StatusDot tone="positive" size={7} pulse className="bg-positive-bright" />
-          Your instance · {instance.mode === 'single' ? 'self-hosted' : 'hosted'} · v
-          {instance.version}
-        </p>
-      ) : null}
-    </>
   )
 }

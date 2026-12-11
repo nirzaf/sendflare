@@ -52,6 +52,56 @@ describe('migrate', () => {
     expect(second.skipped).toEqual(first.applied)
   })
 
+  it.each([NodeSql, D1LikeSql])(
+    'preserves existing workspace records when adding external identities on %s',
+    async (Driver) => {
+      const sql = new Driver(':memory:')
+      const identityMigration = MIGRATIONS.find((migration) =>
+        migration.name.endsWith('microsoft_external_identities.sql'),
+      )
+      if (!identityMigration) throw new Error('Missing Microsoft external identity migration')
+      await migrate(sql, MIGRATIONS.slice(0, MIGRATIONS.indexOf(identityMigration)))
+
+      const created = '2026-01-01T00:00:00.000Z'
+      const records = [
+        ['workspaces', "(id, name, slug, created_at) VALUES ('ws1', 'Example', 'example', ?)"],
+        ['users', "(id, email, created_at) VALUES ('u1', 'owner@example.test', ?)"],
+        [
+          'memberships',
+          "(workspace_id, user_id, role, created_at) VALUES ('ws1', 'u1', 'owner', ?)",
+        ],
+        [
+          'sessions',
+          "(id, workspace_id, user_id, expires_at, created_at) VALUES ('s1', 'ws1', 'u1', '2027-01-01T00:00:00.000Z', ?)",
+        ],
+        [
+          'invites',
+          "(id, workspace_id, email, role, token_hash, expires_at, created_at) VALUES ('i1', 'ws1', 'viewer@example.test', 'viewer', 'hash', '2027-01-01T00:00:00.000Z', ?)",
+        ],
+        [
+          'provider_configs',
+          "(id, workspace_id, provider, credentials, created_at, updated_at) VALUES ('p1', 'ws1', 'microsoft_graph', 'encrypted fixture', '2026-01-01T00:00:00.000Z', ?)",
+        ],
+        [
+          'messages',
+          "(id, workspace_id, from_address, to_addresses, subject, created_at) VALUES ('m1', 'ws1', 'sender@example.test', '[]', 'Existing message', ?)",
+        ],
+      ] as const
+      const previous = new Map<string, unknown>()
+      for (const [table, values] of records) {
+        await sql.prepare(`INSERT INTO ${table} ${values}`).bind(created).run()
+        previous.set(table, await sql.prepare(`SELECT * FROM ${table}`).first())
+      }
+
+      expect((await migrate(sql)).applied).toContain(identityMigration.name)
+      expect((await migrate(sql)).applied).toEqual([])
+      for (const [table, row] of previous) {
+        expect(await sql.prepare(`SELECT * FROM ${table}`).first()).toEqual(row)
+      }
+      expect(await sql.prepare('SELECT * FROM external_identities').first()).toBeNull()
+    },
+  )
+
   it('skips what wrangler d1 migrations apply already ran, and runs the rest', async () => {
     const sql = new D1LikeSql(':memory:')
     const all = await migrate(new D1LikeSql(':memory:'))

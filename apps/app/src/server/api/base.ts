@@ -57,6 +57,8 @@ export function errorResponse(err: unknown): Response {
  */
 const RATE_LIMITS: Record<string, { requests: number; windowSeconds: number }> = {
   'emails:send': { requests: 600, windowSeconds: 60 },
+  'microsoft:login': { requests: 20, windowSeconds: 60 },
+  'microsoft:link': { requests: 8, windowSeconds: 60 },
   default: { requests: 1000, windowSeconds: 60 },
 }
 
@@ -64,10 +66,19 @@ export async function enforceRateLimit(
   ctx: Ctx,
   bucket: keyof typeof RATE_LIMITS = 'default',
 ): Promise<void> {
+  return enforceRateLimitFor(ctx.cache, ctx.workspace.id, bucket, ctx.background)
+}
+
+export async function enforceRateLimitFor(
+  cache: Ctx['cache'],
+  scope: string,
+  bucket: keyof typeof RATE_LIMITS,
+  defer?: Ctx['background'],
+): Promise<void> {
   const limit = RATE_LIMITS[bucket] ?? RATE_LIMITS.default!
   const window = Math.floor(Date.now() / (limit.windowSeconds * 1000))
-  const key = kvKey.rateLimit(ctx.workspace.id, `${bucket}:${window}`)
-  const current = Number((await ctx.cache.get(key)) ?? '0')
+  const key = kvKey.rateLimit(scope, `${bucket}:${window}`)
+  const current = Number((await cache.get(key)) ?? '0')
   if (current >= limit.requests) {
     const resetIn = limit.windowSeconds - Math.floor((Date.now() / 1000) % limit.windowSeconds)
     throw apiError('rate_limit_exceeded', {
@@ -78,9 +89,9 @@ export async function enforceRateLimit(
   // Read-modify-write is not atomic in KV, so a genuinely simultaneous burst can
   // overshoot slightly. That is acceptable for a courtesy limit; the governor in
   // the send path is the one that must be exact, and it lives in an actor.
-  ctx.background(
-    ctx.cache.put(key, String(current + 1), { expirationTtl: limit.windowSeconds + 10 }),
-  )
+  const update = cache.put(key, String(current + 1), { expirationTtl: limit.windowSeconds + 10 })
+  if (defer) defer(update)
+  else await update
 }
 
 /** Builds the request context, authenticating by API key or dashboard session. */

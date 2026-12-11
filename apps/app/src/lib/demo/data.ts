@@ -1677,3 +1677,61 @@ export {
   TEMPLATE_IDS,
   WEBHOOK_IDS,
 }
+
+export function operationalAnalytics(
+  from: string | undefined,
+  to: string | undefined,
+  hourly: boolean,
+) {
+  const groups = new Map<
+    string,
+    {
+      bucket: string
+      submitted: number
+      failed: number
+      unknown: number
+      delivered: number
+      tracked_submitted: number
+    }
+  >()
+  for (const email of emails) {
+    if ((from && email.created_at < from) || (to && email.created_at > to)) continue
+    const bucket = email.created_at.slice(0, hourly ? 13 : 10)
+    const row = groups.get(bucket) ?? {
+      bucket,
+      submitted: 0,
+      failed: 0,
+      unknown: 0,
+      delivered: 0,
+      tracked_submitted: 0,
+    }
+    const submitted = [
+      'sent',
+      'delivered',
+      'opened',
+      'clicked',
+      'bounced',
+      'complained',
+      'delivery_delayed',
+    ].includes(email.last_event)
+    const tracked = ['cloudflare', 'ses', 'resend'].includes(email.provider ?? '')
+    if (submitted) row.submitted += 1
+    if (['failed', 'bounced'].includes(email.last_event)) row.failed += 1
+    if (String(email.last_event) === 'unknown') row.unknown += 1
+    if (submitted && tracked) row.tracked_submitted += 1
+    if (tracked && ['delivered', 'opened', 'clicked'].includes(email.last_event)) row.delivered += 1
+    groups.set(bucket, row)
+  }
+  const series = [...groups.values()].sort((a, b) => a.bucket.localeCompare(b.bucket))
+  const totals = series.reduce(
+    (sum, row) => ({
+      submitted: sum.submitted + row.submitted,
+      failed: sum.failed + row.failed,
+      unknown: sum.unknown + row.unknown,
+      delivered: sum.delivered + row.delivered,
+      tracked_submitted: sum.tracked_submitted + row.tracked_submitted,
+    }),
+    { submitted: 0, failed: 0, unknown: 0, delivered: 0, tracked_submitted: 0 },
+  )
+  return { series, totals }
+}

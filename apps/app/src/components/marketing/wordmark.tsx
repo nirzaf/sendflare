@@ -4,6 +4,7 @@ export interface WordmarkProps {
   size?: 'sm' | 'md'
   tone?: 'paper' | 'dark'
   className?: string
+  product?: 'MailySend' | 'Studytomy Portal'
 }
 
 /**
@@ -11,10 +12,15 @@ export interface WordmarkProps {
  * inherits the mono face and needs no dimensions, no second request and no
  * decorative `alt` that a screen reader has to skip.
  */
-export const Wordmark = ({ size = 'md', tone = 'paper', className }: WordmarkProps) => (
+export const Wordmark = ({
+  size = 'md',
+  tone = 'paper',
+  className,
+  product = 'MailySend',
+}: WordmarkProps) => (
   <a
     href="/"
-    aria-label="MailySend home"
+    aria-label={`${product} home`}
     className={cn('flex items-center gap-2.5 no-underline', className)}
   >
     <span
@@ -24,7 +30,7 @@ export const Wordmark = ({ size = 'md', tone = 'paper', className }: WordmarkPro
         size === 'sm' ? 'size-[26px] text-[13px]' : 'size-[27px] text-[13px]',
       )}
     >
-      M
+      {product[0]}
     </span>
     <span
       className={cn(
@@ -33,7 +39,7 @@ export const Wordmark = ({ size = 'md', tone = 'paper', className }: WordmarkPro
         tone === 'dark' ? 'text-paper' : 'text-ink',
       )}
     >
-      MailySend
+      {product}
     </span>
   </a>
 )

@@ -163,7 +163,10 @@ const server = createServer(async (req, res) => {
     }
 
     const response = await app.fetch(toRequest(req, origin))
-    res.writeHead(response.status, Object.fromEntries(response.headers))
+    const headers = Object.fromEntries(response.headers)
+    const cookies = response.headers.getSetCookie()
+    if (cookies.length) headers['set-cookie'] = cookies
+    res.writeHead(response.status, headers)
     if (!response.body) return res.end()
     await Readable.fromWeb(response.body).pipe(res)
   } catch (err) {

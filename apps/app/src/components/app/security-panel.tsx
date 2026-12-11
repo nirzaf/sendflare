@@ -2,6 +2,8 @@ import { Button, Callout, Input, Label, toast } from '@mailysend/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { CopyValue } from '~/components/app/copy-value.tsx'
+import { useAppScope } from '~/components/app/scope.tsx'
+import { useDemo } from '~/lib/demo/state.ts'
 import { failure, postJson, useInstance } from '~/lib/instance.ts'
 import { createPasskey, PasskeyError, passkeysSupported } from '~/lib/passkey.ts'
 
@@ -59,14 +61,94 @@ const Section = ({
   </div>
 )
 
-export function SecurityPanel() {
+export const microsoftLinkNotices = {
+  linked: 'Microsoft account linked.',
+  denied: 'Microsoft account linking was cancelled or declined.',
+  expired: 'This link attempt expired. Sign in again and try linking from Security settings.',
+  unavailable:
+    'Microsoft account linking is unavailable. Try again or use your existing sign-in methods.',
+  conflict: 'That Microsoft account could not be linked. Existing links are preserved.',
+} as const
+
+export function SecurityPanel({ microsoft }: { microsoft?: keyof typeof microsoftLinkNotices }) {
   return (
     <div className="flex flex-col gap-5">
+      <MicrosoftAccountSection notice={microsoft ? microsoftLinkNotices[microsoft] : undefined} />
       <PasskeysSection />
       <RecoveryCodesSection />
       <DevicesSection />
       <InstanceDomainSection />
     </div>
+  )
+}
+
+function MicrosoftAccountSection({ notice }: { notice?: string }) {
+  const { user } = useAppScope()
+  const demo = useDemo()
+  const status = useQuery({
+    queryKey: ['microsoft-account-link', user?.id],
+    queryFn: () =>
+      json<{ configured: boolean; linked: boolean; email: string | null }>('/v1/auth/oidc/link'),
+    enabled: Boolean(user) && !demo,
+    retry: false,
+  })
+  const link = useMutation({
+    mutationFn: async () => {
+      const response = await postJson('/v1/auth/oidc/link')
+      if (!response.ok)
+        throw new Error(await failure(response, 'Could not link the Microsoft account.'))
+      const { authorization_url } = (await response.json()) as { authorization_url: string }
+      const destination = new URL(authorization_url)
+      if (destination.origin !== 'https://login.microsoftonline.com')
+        throw new Error('Microsoft sign-in is unavailable.')
+      window.location.assign(destination.toString())
+    },
+  })
+  if (demo) return null
+  return (
+    <Section
+      title="Microsoft account"
+      lede="Link your work or school account to sign in to Studytomy Portal. Keep a passkey or recovery code for access if Microsoft sign-in is unavailable."
+    >
+      {notice ? (
+        <p className="m-0 text-sm text-ink" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {status.isLoading ? (
+        <p className="m-0 text-sm text-muted" role="status">
+          Checking Microsoft sign-in…
+        </p>
+      ) : null}
+      {status.error ? (
+        <p className="m-0 text-sm text-warning" role="alert">
+          Could not check your Microsoft account link.
+        </p>
+      ) : null}
+      {status.data?.linked ? (
+        <p className="m-0 text-sm text-ink">Microsoft account linked to {status.data.email}.</p>
+      ) : status.data?.configured ? (
+        <Button
+          className="self-start"
+          onClick={() => link.mutate()}
+          disabled={link.isPending || link.isSuccess}
+        >
+          {link.isPending || link.isSuccess ? 'Connecting…' : 'Link Microsoft account'}
+        </Button>
+      ) : status.data ? (
+        <p className="m-0 text-sm text-muted">
+          Microsoft sign-in is unavailable on this instance.{' '}
+          <a className="text-accent underline" href="/docs#auth">
+            Sign-in configuration
+          </a>
+        </p>
+      ) : null}
+      {link.error ? (
+        <p className="m-0 text-sm text-warning" role="alert">
+          {link.error.message}
+        </p>
+      ) : null}
+    </Section>
   )
 }
 

@@ -2,7 +2,7 @@ import { base64url } from '@mailysend/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifyIdToken } from '../src/server/api/auth-oidc.ts'
 import { runWithEnv } from '../src/server/env.ts'
-import { claimFor, type Harness, harness } from './harness.ts'
+import { claimFor, type Harness, harness, sessionFor } from './harness.ts'
 
 /**
  * OpenID Connect.
@@ -330,5 +330,215 @@ describe('/v1/instance', () => {
       auth: { oidc: boolean }
     }
     expect(off.auth.oidc).toBe(false)
+  })
+})
+
+describe('Microsoft dashboard identity', () => {
+  const tenant = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'
+  const client = '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05'
+  const objectId = '3cc6ada0-07d2-4def-a00e-85fa16926f51'
+  const microsoft = 'https://login.microsoftonline.com'
+  const issuer = `${microsoft}/${tenant}/v2.0`
+  const origin = 'https://mail.acme.dev'
+  let userId: string
+  let sessionCookie: string
+  let token: string
+  let keyReads: number
+  let rotate: boolean
+
+  beforeEach(async () => {
+    h.env.MS_OIDC_ISSUER = issuer
+    h.env.MS_OIDC_CLIENT_ID = client
+    h.env.MS_OIDC_AUTO_PROVISION = 'true'
+    userId = await claimFor(h)
+    sessionCookie = await sessionFor(h, userId)
+    keyReads = 0
+    rotate = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/.well-known/openid-configuration')) {
+          expect(init?.redirect).toBe('error')
+          return Response.json({
+            issuer,
+            authorization_endpoint: `${microsoft}/${tenant}/oauth2/v2.0/authorize`,
+            token_endpoint: `${microsoft}/${tenant}/oauth2/v2.0/token`,
+            jwks_uri: `${microsoft}/common/discovery/v2.0/keys`,
+          })
+        }
+        if (url.endsWith('/keys')) {
+          keyReads++
+          return Response.json({
+            keys: [
+              {
+                ...jwk,
+                kid: rotate && keyReads === 1 ? 'retired-key' : 'test-key',
+                issuer: `${microsoft}/{tenantid}/v2.0`,
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/token')) {
+          expect(init?.redirect).toBe('error')
+          return Response.json({ id_token: token, access_token: 'discard-this' })
+        }
+        throw new Error('Unexpected provider request: ' + url)
+      }),
+    )
+  })
+
+  const start = (next = '/app/emails/em_1?source=logs') =>
+    h.fetch('/v1/auth/oidc/start?' + new URLSearchParams({ next }))
+
+  const startLink = (cookie = sessionCookie) =>
+    h.fetch('/v1/auth/oidc/link', { method: 'POST', cookie, headers: { origin } })
+
+  async function callback(started: Response, local?: string, claims: Record<string, unknown> = {}) {
+    const location =
+      started.status === 200
+        ? ((await started.json()) as { authorization_url: string }).authorization_url
+        : started.headers.get('location')
+    const url = new URL(location ?? '')
+    token = await idToken({
+      iss: issuer,
+      aud: client,
+      tid: tenant,
+      oid: objectId,
+      nonce: url.searchParams.get('nonce'),
+      email: 'different@example.com',
+      email_verified: undefined,
+      ...claims,
+    })
+    const flow = h.cookieFrom(started)
+    const path =
+      '/v1/auth/oidc/callback?' +
+      new URLSearchParams({ code: 'mock-code', state: url.searchParams.get('state') ?? '' })
+    const cookie = [flow, local].filter(Boolean).join('; ')
+    return { url, response: await h.fetch(path, { cookie }), path, cookie }
+  }
+
+  it('links explicitly and signs the existing user in even when email changes', async () => {
+    const linked = await callback(await startLink(), sessionCookie)
+    expect(linked.url.searchParams.get('prompt')).toBe('select_account')
+    expect(linked.response.headers.get('location')).toBe(
+      '/app/settings?section=security&microsoft=linked',
+    )
+    expect(
+      (await (await h.fetch('/v1/auth/oidc/link', { cookie: sessionCookie })).json()).linked,
+    ).toBe(true)
+    const login = await callback(await start())
+    expect(login.url.searchParams.get('scope')?.split(' ').sort()).toEqual([
+      'email',
+      'openid',
+      'profile',
+    ])
+    expect(login.response.headers.get('location')).toBe('/app/emails/em_1?source=logs')
+    const session =
+      login.response.headers.getSetCookie().find((cookie) => cookie.startsWith('ms_session=')) ?? ''
+    expect(session).toContain('HttpOnly')
+    expect(session).toContain('Secure')
+    const me = await h.fetch('/v1/me', { cookie: session.split(';')[0] })
+    expect(await me.json()).toMatchObject({
+      id: userId,
+      email: 'owner@acme.dev',
+      workspaces: [{ role: 'owner' }],
+    })
+
+    const repeated = await h.fetch(login.path, { cookie: login.cookie })
+    expect(repeated.headers.get('location')).toBe('/sign-in?microsoft=expired')
+    expect(repeated.headers.get('set-cookie')).not.toContain('ms_session=')
+    expect(repeated.headers.get('set-cookie')).toContain('Max-Age=0')
+  })
+
+  it('does not enroll an unlinked identity even when its email matches', async () => {
+    const before = await h.sql.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>()
+    const { response } = await callback(await start('https://example.net/'), undefined, {
+      email: 'owner@acme.dev',
+      email_verified: true,
+    })
+    expect(response.headers.get('location')).toBe('/sign-in?microsoft=unlinked')
+    expect(response.headers.get('set-cookie')).not.toContain('ms_session=')
+    expect(await h.sql.prepare('SELECT COUNT(*) AS n FROM users').first()).toEqual(before)
+  })
+
+  it('turns off the Microsoft button and does not claim an unclaimed instance', async () => {
+    await h.sql.prepare('DELETE FROM memberships').run()
+    await h.sql.prepare("DELETE FROM settings WHERE key = 'instance_claimed_at'").run()
+    expect((await (await h.fetch('/v1/instance')).json()).auth.microsoft).toBe(false)
+    expect((await start()).headers.get('location')).toBe('/setup')
+    h.env.MS_OIDC_ISSUER = microsoft + '/common/v2.0'
+    expect((await (await h.fetch('/v1/instance')).json()).auth.oidc).toBe(false)
+  })
+
+  it('restricts linking to a recent same-origin session and rejects a swapped session', async () => {
+    expect(
+      (await h.fetch('/v1/auth/oidc/link', { method: 'POST', cookie: sessionCookie })).status,
+    ).toBeGreaterThanOrEqual(400)
+    const swapped = await callback(await startLink(), await sessionFor(h, userId))
+    expect(swapped.response.headers.get('location')).toBe(
+      '/app/settings?section=security&microsoft=expired',
+    )
+    await h.sql.prepare("UPDATE sessions SET created_at = '2000-01-01T00:00:00.000Z'").run()
+    expect((await startLink()).status).toBe(401)
+  })
+
+  it('rejects a different tenant or a token whose validity has not begun', async () => {
+    for (const claims of [{ tid: 'wrong' }, { nbf: Math.floor(Date.now() / 1000) + 600 }]) {
+      const { response } = await callback(await start(), undefined, claims)
+      expect(response.headers.get('location')).toBe('/sign-in?microsoft=unavailable')
+      expect(response.headers.get('set-cookie')).not.toContain('ms_session=')
+    }
+  })
+
+  it('refreshes signing keys once and ignores a hostile return path', async () => {
+    rotate = true
+    expect(
+      (await callback(await startLink(), sessionCookie)).response.headers.get('location'),
+    ).toBe('/app/settings?section=security&microsoft=linked')
+    expect(keyReads).toBe(2)
+    const { response } = await callback(await start('/app/%2f%2fevil.example'))
+    expect(response.headers.get('location')).toBe('/app')
+  })
+
+  it('keeps one link and audit event when two members try to bind the same identity', async () => {
+    const other = 'usr_microsoft_other'
+    const now = new Date().toISOString()
+    await h.sql.batch([
+      h.sql
+        .prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)')
+        .bind(other, 'other@acme.dev', now),
+      h.sql
+        .prepare(
+          "INSERT INTO memberships (workspace_id, user_id, role, created_at) VALUES ('ws_default', ?, 'developer', ?)",
+        )
+        .bind(other, now),
+    ])
+    const otherSession = await sessionFor(h, other)
+    const otherLink = await startLink(otherSession)
+    const ownerLink = await startLink()
+    expect((await callback(ownerLink, sessionCookie)).response.headers.get('location')).toContain(
+      'microsoft=linked',
+    )
+    expect((await callback(otherLink, otherSession)).response.headers.get('location')).toContain(
+      'microsoft=conflict',
+    )
+    expect(await h.sql.prepare('SELECT COUNT(*) AS n FROM external_identities').first()).toEqual({
+      n: 1,
+    })
+    expect(
+      await h.sql
+        .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'identity.microsoft.linked'")
+        .first(),
+    ).toEqual({ n: 1 })
+    await h.sql.prepare('DELETE FROM memberships WHERE user_id = ?').bind(userId).run()
+    expect((await h.fetch('/v1/me', { cookie: sessionCookie })).status).toBe(401)
+    expect((await callback(await start())).response.headers.get('location')).toBe(
+      '/sign-in?microsoft=unlinked',
+    )
+    await h.sql.prepare('DELETE FROM users WHERE id = ?').bind(userId).run()
+    expect(await h.sql.prepare('SELECT COUNT(*) AS n FROM external_identities').first()).toEqual({
+      n: 0,
+    })
   })
 })

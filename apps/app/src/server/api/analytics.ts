@@ -175,6 +175,8 @@ analytics.get('/dashboard', async (c) => {
   const ctx = c.get('ctx')
   const q = new URL(c.req.url).searchParams
   const range = parseRange(q)
+  if (q.get('view') === 'operations')
+    return json(await operationalDashboard(ctx, range, q.get('granularity') === 'hour'))
   const filter = scope(q)
   const granularity = (q.get('granularity') ?? 'day') as 'hour' | 'day' | 'week' | 'month'
   const tag = q.get('tag')
@@ -332,6 +334,59 @@ analytics.get('/dashboard', async (c) => {
   })
 })
 
+interface OperationalPoint {
+  bucket: string
+  submitted: number
+  failed: number
+  unknown: number
+  delivered: number
+  tracked_submitted: number
+}
+
+/** Current outcomes of messages created in the selected interval. A message can be both submitted and failed later. */
+async function operationalDashboard(ctx: Ctx, range: Range, hourly: boolean) {
+  const span = range.to.getTime() - range.from.getTime()
+  if (span > (hourly ? 2 : 31) * 86_400_000) {
+    throw apiError('validation_error', {
+      param: 'from',
+      message: 'Choose a shorter dashboard range.',
+    })
+  }
+  const { results: series } = await ctx.sql
+    .prepare(
+      `SELECT substr(created_at, 1, ?) AS bucket,
+       SUM(CASE WHEN sent_at IS NOT NULL THEN 1 ELSE 0 END) AS submitted,
+       SUM(CASE WHEN status IN ('failed', 'bounced') THEN 1 ELSE 0 END) AS failed,
+       SUM(CASE WHEN status = 'unknown' THEN 1 ELSE 0 END) AS unknown,
+       SUM(CASE WHEN delivered_at IS NOT NULL AND provider IN ('cloudflare', 'resend', 'ses') THEN 1 ELSE 0 END) AS delivered,
+       SUM(CASE WHEN sent_at IS NOT NULL AND provider IN ('cloudflare', 'resend', 'ses') THEN 1 ELSE 0 END) AS tracked_submitted
+     FROM messages WHERE workspace_id = ? AND environment = ? AND created_at >= ? AND created_at <= ?
+     GROUP BY bucket ORDER BY bucket`,
+    )
+    .bind(
+      hourly ? 13 : 10,
+      ctx.workspace.id,
+      ctx.actor.environment,
+      range.from.toISOString(),
+      range.to.toISOString(),
+    )
+    .all<OperationalPoint>()
+
+  const count = (key: Exclude<keyof OperationalPoint, 'bucket'>) =>
+    series.reduce((sum, row) => sum + row[key], 0)
+  return {
+    series,
+    totals: {
+      submitted: count('submitted'),
+      failed: count('failed'),
+      unknown: count('unknown'),
+      delivered: count('delivered'),
+      tracked_submitted: count('tracked_submitted'),
+    },
+    queue: await queueDepth(ctx),
+  }
+}
+
 /**
  * What is actually waiting to go out, right now.
  *
@@ -373,7 +428,10 @@ async function queueDepth(ctx: Ctx) {
      * separates a queue that is moving from one that is stuck. Null when
      * nothing is waiting, which is a different statement from "zero seconds".
      */
-    oldest_waiting_at: queued?.oldest ?? sending?.oldest ?? null,
+    oldest_waiting_at:
+      [queued?.oldest, sending?.oldest]
+        .filter((value): value is string => Boolean(value))
+        .sort()[0] ?? null,
     /** The next scheduled send, so the panel can name a time rather than a count. */
     next_scheduled_at: scheduled?.next_at ?? null,
   }

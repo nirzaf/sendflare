@@ -24,6 +24,7 @@ import type { ComponentType } from 'react'
 
 export interface NavItem {
   to: string
+  search?: { section: 'provider' }
   label: string
   icon: ComponentType<{ className?: string }>
   /** The second key of the `g`-prefixed chord. `g l` is logs, `g b` broadcasts. */
@@ -35,6 +36,7 @@ export interface NavItem {
 export interface NavGroup {
   label: string
   items: NavItem[]
+  collapsed?: boolean
 }
 
 /**
@@ -44,7 +46,7 @@ export interface NavGroup {
  */
 export const NAV: NavGroup[] = [
   {
-    label: 'Send',
+    label: 'Overview',
     items: [
       {
         to: '/app',
@@ -53,9 +55,14 @@ export const NAV: NavGroup[] = [
         chord: 'o',
         keywords: 'home dashboard counters',
       },
+    ],
+  },
+  {
+    label: 'Messages',
+    items: [
       {
         to: '/app/logs',
-        label: 'Logs',
+        label: 'Emails',
         icon: ScrollText,
         chord: 'l',
         keywords: 'messages emails events search',
@@ -67,51 +74,6 @@ export const NAV: NavGroup[] = [
         chord: 'n',
         keywords: 'charts opens clicks placement',
       },
-    ],
-  },
-  {
-    label: 'Audience',
-    items: [
-      {
-        to: '/app/audiences',
-        label: 'Audiences',
-        icon: Contact2,
-        chord: 'a',
-        keywords: 'contacts lists import csv',
-      },
-      {
-        to: '/app/segments',
-        label: 'Segments',
-        icon: Filter,
-        chord: 's',
-        keywords: 'expression query cohort',
-      },
-      {
-        to: '/app/suppressions',
-        label: 'Suppressions',
-        icon: ShieldBan,
-        chord: 'x',
-        keywords: 'bounces complaints blocklist',
-      },
-    ],
-  },
-  {
-    label: 'Campaigns',
-    items: [
-      {
-        to: '/app/broadcasts',
-        label: 'Broadcasts',
-        icon: Megaphone,
-        chord: 'b',
-        keywords: 'campaign newsletter ab test',
-      },
-      {
-        to: '/app/automations',
-        label: 'Automations',
-        icon: Workflow,
-        chord: 'f',
-        keywords: 'flows drip journey workflow',
-      },
       {
         to: '/app/templates',
         label: 'Templates',
@@ -119,69 +81,24 @@ export const NAV: NavGroup[] = [
         chord: 't',
         keywords: 'handlebars mjml layout',
       },
-      {
-        to: '/app/preferences',
-        label: 'Preference centre',
-        icon: SlidersHorizontal,
-        keywords: 'unsubscribe topics opt out',
-      },
     ],
   },
   {
-    label: 'Deliverability',
+    label: 'Sending',
     items: [
       {
         to: '/app/domains',
-        label: 'Domains',
+        label: 'Sending domains',
         icon: Globe,
         chord: 'd',
         keywords: 'dns spf dkim dmarc verify quota',
       },
       {
-        to: '/app/placement',
-        label: 'Placement tests',
-        icon: Target,
-        chord: 'p',
-        keywords: 'seed list inbox spam',
-      },
-      {
-        to: '/app/mail',
-        label: 'Mail',
-        icon: Inbox,
-        chord: 'i',
-        keywords: 'inbox threads replies mailbox compose send receive',
-      },
-      {
-        to: '/app/mailboxes',
-        label: 'Mailboxes',
-        icon: AtSign,
-        chord: 'e',
-        keywords: 'inbox address receiving forward webhook agent identity from',
-      },
-    ],
-  },
-  {
-    /**
-     * The agent surface, which existed entirely in `packages/mcp` and had no
-     * screen at all. The confirmation gate in particular was only half a
-     * feature without one: an agent's send waits for a person to approve it,
-     * and there was nowhere for a person to do that.
-     */
-    label: 'Agents',
-    items: [
-      {
-        to: '/app/agents',
-        label: 'MCP & agents',
-        icon: Bot,
-        chord: 'g',
-        keywords: 'mcp model context protocol tools claude cursor skill agent',
-      },
-      {
-        to: '/app/approvals',
-        label: 'Approvals',
-        icon: BadgeCheck,
-        chord: 'v',
-        keywords: 'mcp confirmation approve reject pending agent send',
+        to: '/app/settings',
+        search: { section: 'provider' },
+        label: 'Microsoft Graph',
+        icon: FileCode2,
+        keywords: 'entra exchange outlook transport',
       },
     ],
   },
@@ -215,6 +132,88 @@ export const NAV: NavGroup[] = [
         icon: Settings,
         chord: ',',
         keywords: 'provider retention danger zone',
+      },
+    ],
+  },
+  {
+    label: 'Advanced',
+    collapsed: true,
+    items: [
+      {
+        to: '/app/audiences',
+        label: 'Audiences',
+        icon: Contact2,
+        chord: 'a',
+        keywords: 'contacts lists import csv',
+      },
+      {
+        to: '/app/segments',
+        label: 'Segments',
+        icon: Filter,
+        chord: 's',
+        keywords: 'expression query cohort',
+      },
+      {
+        to: '/app/suppressions',
+        label: 'Suppressions',
+        icon: ShieldBan,
+        chord: 'x',
+        keywords: 'bounces complaints blocklist',
+      },
+      {
+        to: '/app/broadcasts',
+        label: 'Broadcasts',
+        icon: Megaphone,
+        chord: 'b',
+        keywords: 'campaign newsletter ab test',
+      },
+      {
+        to: '/app/automations',
+        label: 'Automations',
+        icon: Workflow,
+        chord: 'f',
+        keywords: 'flows drip journey workflow',
+      },
+      {
+        to: '/app/preferences',
+        label: 'Preference centre',
+        icon: SlidersHorizontal,
+        keywords: 'unsubscribe topics opt out',
+      },
+      {
+        to: '/app/placement',
+        label: 'Placement tests',
+        icon: Target,
+        chord: 'p',
+        keywords: 'seed list inbox spam',
+      },
+      {
+        to: '/app/mail',
+        label: 'Mail',
+        icon: Inbox,
+        chord: 'i',
+        keywords: 'inbox threads replies mailbox compose send receive',
+      },
+      {
+        to: '/app/mailboxes',
+        label: 'Mailboxes',
+        icon: AtSign,
+        chord: 'e',
+        keywords: 'inbox address receiving forward webhook agent identity from',
+      },
+      {
+        to: '/app/agents',
+        label: 'MCP & agents',
+        icon: Bot,
+        chord: 'g',
+        keywords: 'mcp model context protocol tools claude cursor skill agent',
+      },
+      {
+        to: '/app/approvals',
+        label: 'Approvals',
+        icon: BadgeCheck,
+        chord: 'v',
+        keywords: 'mcp confirmation approve reject pending agent send',
       },
     ],
   },

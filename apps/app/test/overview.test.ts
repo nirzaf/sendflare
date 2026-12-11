@@ -104,3 +104,39 @@ describe('live queue depth', () => {
     expect((await queue()).queued).toBe(0)
   })
 })
+
+describe('transactional dashboard outcomes', () => {
+  it('counts accepted, failed and unknown messages by workspace and environment', async () => {
+    await h.sql
+      .prepare(
+        `INSERT INTO messages
+         (id, workspace_id, from_address, to_addresses, subject, status, state_rank,
+          environment, created_at, provider, sent_at, delivered_at)
+       VALUES
+        ('em_graph', 'ws_default', 'info@acme.dev', '[]', 'Graph', 'sent', 30, 'live', '2026-10-20T09:00:00.000Z', 'microsoft_graph', '2026-10-20T09:01:00.000Z', NULL),
+        ('em_ses', 'ws_default', 'info@acme.dev', '[]', 'SES', 'delivered', 50, 'live', '2026-10-20T09:00:00.000Z', 'ses', '2026-10-20T09:01:00.000Z', '2026-10-20T09:02:00.000Z'),
+        ('em_unknown', 'ws_default', 'info@acme.dev', '[]', 'Unknown', 'unknown', 70, 'live', '2026-10-20T10:00:00.000Z', 'microsoft_graph', NULL, NULL),
+        ('em_test', 'ws_default', 'info@acme.dev', '[]', 'Test failure', 'failed', 80, 'test', '2026-10-20T09:00:00.000Z', NULL, NULL, NULL),
+        ('em_other', 'ws_other', 'info@acme.dev', '[]', 'Other workspace', 'failed', 80, 'live', '2026-10-20T09:00:00.000Z', NULL, NULL, NULL)`,
+      )
+      .run()
+    const params =
+      '?view=operations&from=2026-10-20T00:00:00Z&to=2026-10-21T00:00:00Z&granularity=hour'
+    const live = await h.fetch('/v1/analytics/dashboard' + params, { cookie })
+    expect(live.status).toBe(200)
+    expect(await live.json()).toMatchObject({
+      totals: { submitted: 2, failed: 0, unknown: 1, delivered: 1, tracked_submitted: 1 },
+      series: [
+        { bucket: '2026-10-20T09', submitted: 2 },
+        { bucket: '2026-10-20T10', unknown: 1 },
+      ],
+    })
+    const test = await h.fetch('/v1/analytics/dashboard' + params, {
+      cookie,
+      headers: { 'ms-environment': 'test' },
+    })
+    expect(await test.json()).toMatchObject({
+      totals: { submitted: 0, failed: 1, delivered: 0, tracked_submitted: 0 },
+    })
+  })
+})

@@ -20,13 +20,13 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ConfirmDialog } from '~/components/app/confirm-dialog.tsx'
 import { CopyValue } from '~/components/app/copy-value.tsx'
 import { dateTime } from '~/components/app/format.ts'
 import { PageHeader, PageSection } from '~/components/app/page.tsx'
 import { useApi, useAppScope, useEnvironment } from '~/components/app/scope.tsx'
-import { SecurityPanel } from '~/components/app/security-panel.tsx'
+import { microsoftLinkNotices, SecurityPanel } from '~/components/app/security-panel.tsx'
 import { DetailSkeleton, ErrorState } from '~/components/app/states.tsx'
 import type {
   ProviderCatalogRecord,
@@ -53,8 +53,14 @@ const isSection = (value: unknown): value is Section =>
 
 export const Route = createFileRoute('/app/settings')({
   head: () => appHead('Settings'),
-  validateSearch: (search: Record<string, unknown>): { section: Section } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { section: Section; microsoft?: keyof typeof microsoftLinkNotices } => ({
     section: isSection(search.section) ? search.section : 'workspace',
+    microsoft:
+      typeof search.microsoft === 'string' && Object.hasOwn(microsoftLinkNotices, search.microsoft)
+        ? (search.microsoft as keyof typeof microsoftLinkNotices)
+        : undefined,
   }),
   component: Settings,
 })
@@ -125,7 +131,7 @@ function Settings() {
 }
 
 function SettingsTabs({ settings }: { settings: WorkspaceSettingsRecord }) {
-  const { section } = Route.useSearch()
+  const { section, microsoft } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
 
   return (
@@ -136,7 +142,10 @@ function SettingsTabs({ settings }: { settings: WorkspaceSettingsRecord }) {
       }}
       className="flex flex-col gap-5"
     >
-      <TabsList className="rounded-tile border border-line bg-card" aria-label="Settings sections">
+      <TabsList
+        className="h-auto flex-wrap justify-start rounded-tile border border-line bg-card"
+        aria-label="Settings sections"
+      >
         <TabsTrigger value="workspace">Workspace</TabsTrigger>
         <TabsTrigger value="sending">Sending defaults</TabsTrigger>
         <TabsTrigger value="provider">Transports</TabsTrigger>
@@ -158,7 +167,7 @@ function SettingsTabs({ settings }: { settings: WorkspaceSettingsRecord }) {
         <RetentionPanel settings={settings} />
       </TabsContent>
       <TabsContent value="security">
-        <SecurityPanel />
+        <SecurityPanel microsoft={microsoft} />
       </TabsContent>
       <TabsContent value="danger">
         <DangerPanel />
@@ -457,7 +466,10 @@ function DefaultSendingDomainField({ settings }: { settings: WorkspaceSettingsRe
  * of the two is in force.
  */
 function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
-  const api = useApi()
+  const { api, user, workspaceId } = useAppScope()
+  const role = user?.workspaces.find((workspace) => workspace.id === workspaceId)?.role
+  const owner = role === 'owner'
+  const canTest = owner || role === 'developer'
   const save = useSaveSettings()
   const queryClient = useQueryClient()
 
@@ -470,6 +482,16 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
 
   const fallback = configured.data?.environment_fallback ?? []
   const defaultProvider = configured.data?.default_provider ?? null
+  const graphFirst =
+    defaultProvider === 'microsoft_graph' ||
+    configured.data?.data.some((row) => row.provider === 'microsoft_graph')
+  const entries = catalog.data?.data ?? []
+  const ordered = graphFirst
+    ? [...entries].sort(
+        (a, b) =>
+          Number(b.provider === 'microsoft_graph') - Number(a.provider === 'microsoft_graph'),
+      )
+    : entries
   const anyEnabled = (configured.data?.data ?? []).some((row) => row.enabled)
 
   return (
@@ -508,6 +530,11 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
         )
       ) : null}
 
+      {!graphFirst && catalog.data ? (
+        <Button asChild variant="outline" size="sm">
+          <a href="#microsoft-graph-transport">Set up Microsoft Graph</a>
+        </Button>
+      ) : null}
       {catalog.isLoading ? (
         <DetailSkeleton />
       ) : catalog.error ? (
@@ -518,10 +545,13 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
         />
       ) : (
         <div className="flex flex-col gap-4">
-          {(catalog.data?.data ?? []).map((entry) => (
+          {ordered.map((entry) => (
             <TransportCard
               key={entry.provider}
               entry={entry}
+              owner={owner}
+              canTest={canTest}
+              graphTestSender={configured.data?.graph_test_sender}
               config={configured.data?.data.find((row) => row.provider === entry.provider) ?? null}
               onSaved={() => {
                 void queryClient.invalidateQueries({ queryKey: qk.providers() })
@@ -558,6 +588,7 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
           hint="Used only when the primary refuses the handoff. A message already assigned to a transport is never re-routed mid-flight, so a failover changes the next send, not the current queue."
         >
           <Select
+            disabled={!owner}
             value={settings.failover_provider ?? 'none'}
             onValueChange={(value) =>
               save.mutate({ failover_provider: value === 'none' ? null : value })
@@ -594,15 +625,26 @@ function TransportCard({
   onSaved,
   isDefault,
   onMakeDefault,
+  owner,
+  canTest,
+  graphTestSender,
 }: {
   entry: ProviderCatalogRecord
   config: ProviderConfigRecord | null
   onSaved: () => void
   isDefault: boolean
   onMakeDefault: () => Promise<void>
+  owner: boolean
+  canTest: boolean
+  graphTestSender?: string | null
 }) {
   const api = useApi()
   const environment = useEnvironment()
+  const graph = entry.provider === 'microsoft_graph'
+  const secretInputs = useRef(new Map<string, HTMLInputElement>())
+  const [hasSecret, setHasSecret] = useState(false)
+  const [confirmSend, setConfirmSend] = useState(false)
+  const [confirmDefault, setConfirmDefault] = useState(false)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ProviderTestRecord | null>(null)
   const [testRecipient, setTestRecipient] = useState('')
@@ -610,7 +652,28 @@ function TransportCard({
   const fieldId = useId()
 
   const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.saveProvider(entry.provider, body),
+    mutationFn: async ({ includeCredentials, ...body }: Record<string, unknown>) => {
+      const secrets = includeCredentials
+        ? [...secretInputs.current].flatMap(([key, input]) =>
+            input.value ? [[key, input.value] as const] : [],
+          )
+        : []
+      const credentials = {
+        ...(body.credentials as Record<string, string> | undefined),
+        ...Object.fromEntries(secrets),
+      }
+      try {
+        return await api.saveProvider(entry.provider, {
+          ...body,
+          ...(Object.keys(credentials).length ? { credentials } : {}),
+        })
+      } finally {
+        if (includeCredentials) {
+          for (const input of secretInputs.current.values()) input.value = ''
+          setHasSecret(false)
+        }
+      }
+    },
     onSuccess: () => {
       // The form never holds a secret longer than the request that carries it.
       setDraft({})
@@ -638,15 +701,21 @@ function TransportCard({
   })
 
   const sendTest = useMutation({
-    mutationFn: () => api.testProviderSend(entry.provider, testRecipient),
-    onSuccess: setSendTestResult,
+    mutationFn: () => api.testProviderSend(entry.provider, testRecipient.trim()),
+    onSuccess: (response) => {
+      setSendTestResult(response)
+      setConfirmSend(false)
+    },
     onError: (error: Error) => toast.error(error.message),
   })
 
   const isSet = (key: string) => config?.credentials_set.includes(key) ?? false
 
   return (
-    <div className="flex flex-col gap-4 rounded-tile border border-line-soft bg-card p-5">
+    <div
+      id={graph ? 'microsoft-graph-transport' : undefined}
+      className="scroll-mt-20 flex flex-col gap-4 rounded-tile border border-line-soft bg-card p-5"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-[14px] font-semibold text-ink">{entry.label}</h3>
@@ -664,7 +733,7 @@ function TransportCard({
             id={`${fieldId}-enabled`}
             checked={config?.enabled ?? false}
             onCheckedChange={(checked) => save.mutate({ enabled: checked })}
-            disabled={save.isPending}
+            disabled={!owner || save.isPending}
           />
         </div>
       </div>
@@ -677,7 +746,29 @@ function TransportCard({
         ))}
       </ul>
 
-      {entry.fields.length > 0 || entry.config.length > 0 ? (
+      {graph ? (
+        <>
+          <p className="m-0 text-sm text-muted">
+            {config
+              ? config.enabled
+                ? graphTestSender
+                  ? 'Workspace credentials configured'
+                  : 'Workspace credentials incomplete or unreadable'
+                : 'Workspace transport disabled'
+              : entry.available_from_environment
+                ? 'Uses deployment credentials'
+                : 'Microsoft Graph is not configured'}
+          </p>
+          <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm text-muted">
+            <li>Save application credentials</li>
+            <li>Authorize sender mailboxes</li>
+            <li>Test connection</li>
+            <li>Send a confirmed Live test</li>
+            <li>Choose the default transport</li>
+          </ol>
+        </>
+      ) : null}
+      {owner && (entry.fields.length > 0 || entry.config.length > 0) ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {entry.fields.map((field) => (
             <Field
@@ -686,7 +777,7 @@ function TransportCard({
               htmlFor={`${fieldId}-${field.key}`}
               hint={
                 field.secret && isSet(field.key)
-                  ? 'Stored. Type a new value to replace it, or clear the box and save to remove it.'
+                  ? 'Stored. Leave blank to keep the current secret.'
                   : field.help
               }
             >
@@ -695,40 +786,81 @@ function TransportCard({
                 type={field.secret ? 'password' : 'text'}
                 autoComplete="off"
                 placeholder={isSet(field.key) ? '•••••••• set' : ''}
-                value={draft[field.key] ?? ''}
-                onChange={(event) =>
-                  setDraft((held) => ({ ...held, [field.key]: event.target.value }))
+                disabled={!owner}
+                ref={
+                  field.secret
+                    ? (input) => {
+                        if (input) secretInputs.current.set(field.key, input)
+                        else secretInputs.current.delete(field.key)
+                      }
+                    : undefined
+                }
+                value={field.secret ? undefined : (draft[field.key] ?? '')}
+                onChange={
+                  field.secret
+                    ? () =>
+                        setHasSecret(
+                          [...secretInputs.current.values()].some((input) => Boolean(input.value)),
+                        )
+                    : (event) => setDraft((held) => ({ ...held, [field.key]: event.target.value }))
                 }
               />
             </Field>
           ))}
-          {entry.config.map((field) => (
-            <Field
-              key={field.key}
-              label={field.label}
-              htmlFor={`${fieldId}-cfg-${field.key}`}
-              {...(field.help ? { hint: field.help } : {})}
-            >
-              {field.multiline ? (
-                <Textarea
-                  id={`${fieldId}-cfg-${field.key}`}
-                  value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
-                  onChange={(event) =>
-                    setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
-                  }
-                />
-              ) : (
-                <Input
-                  id={`${fieldId}-cfg-${field.key}`}
-                  value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
-                  onChange={(event) =>
-                    setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
-                  }
-                />
-              )}
-            </Field>
-          ))}
+          {entry.config
+            .filter((field) => !graph || field.key === 'authorized_senders')
+            .map((field) => (
+              <Field
+                key={field.key}
+                label={field.label}
+                htmlFor={`${fieldId}-cfg-${field.key}`}
+                {...(field.help ? { hint: field.help } : {})}
+              >
+                {field.multiline ? (
+                  <Textarea
+                    id={`${fieldId}-cfg-${field.key}`}
+                    value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
+                    onChange={(event) =>
+                      setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
+                    }
+                  />
+                ) : (
+                  <Input
+                    id={`${fieldId}-cfg-${field.key}`}
+                    value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
+                    onChange={(event) =>
+                      setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
+                    }
+                  />
+                )}
+              </Field>
+            ))}
         </div>
+      ) : null}
+
+      {owner && graph && entry.config.some((field) => field.key !== 'authorized_senders') ? (
+        <details className="rounded-lg border border-line px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium text-ink">
+            Advanced rate limits
+          </summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {entry.config
+              .filter((field) => field.key !== 'authorized_senders')
+              .map((field) => (
+                <Field key={field.key} label={field.label} htmlFor={`${fieldId}-rate-${field.key}`}>
+                  <Input
+                    id={`${fieldId}-rate-${field.key}`}
+                    type="number"
+                    min={1}
+                    value={draft[`cfg:${field.key}`] ?? String(config?.config[field.key] ?? '')}
+                    onChange={(event) =>
+                      setDraft((held) => ({ ...held, [`cfg:${field.key}`]: event.target.value }))
+                    }
+                  />
+                </Field>
+              ))}
+          </div>
+        </details>
       ) : null}
 
       {result ? (
@@ -739,7 +871,7 @@ function TransportCard({
           title={
             result.status === 'ok'
               ? entry.provider === 'microsoft_graph'
-                ? 'Authentication succeeded'
+                ? 'Authentication verified'
                 : 'Reachable'
               : result.status === 'failed'
                 ? 'Not reachable'
@@ -759,7 +891,7 @@ function TransportCard({
           Connect a Microsoft 365 administrator
         </Link>
       ) : null}
-      {entry.provider === 'microsoft_graph' ? (
+      {graph && owner ? (
         <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-canvas p-4">
           <p className="m-0 text-[13px] leading-[1.55] text-muted">
             Authentication checks Entra only. Send a message to an address you control to confirm
@@ -780,8 +912,13 @@ function TransportCard({
             <Button
               variant="outline"
               size="sm"
-              disabled={environment !== 'live' || !testRecipient || sendTest.isPending}
-              onClick={() => sendTest.mutate()}
+              disabled={
+                environment !== 'live' ||
+                !graphTestSender ||
+                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient.trim()) ||
+                sendTest.isPending
+              }
+              onClick={() => setConfirmSend(true)}
             >
               {sendTest.isPending ? 'Sending…' : 'Send test email'}
             </Button>
@@ -794,56 +931,91 @@ function TransportCard({
               variant={sendTestResult.status === 'accepted' ? 'success' : 'warn'}
               title={
                 sendTestResult.status === 'accepted'
-                  ? 'Accepted by Exchange Online'
+                  ? 'Accepted by Microsoft'
                   : sendTestResult.status === 'unknown'
                     ? 'Outcome unknown'
                     : 'Test send failed'
               }
             >
               {sendTestResult.detail}
+              {sendTestResult.status === 'unknown'
+                ? ' Check Sent Items or the Exchange message trace before trying again.'
+                : ''}
             </Callout>
           ) : null}
         </div>
       ) : null}
 
+      <ConfirmDialog
+        open={confirmSend}
+        onOpenChange={setConfirmSend}
+        title="Send a Live test email?"
+        description={`From ${graphTestSender ?? ''} to ${testRecipient.trim()}. This sends a real message.`}
+        confirmLabel="Send Live test"
+        pending={sendTest.isPending}
+        onConfirm={() => {
+          if (owner && environment === 'live' && graphTestSender) sendTest.mutate()
+        }}
+      />
+      <ConfirmDialog
+        open={confirmDefault}
+        onOpenChange={setConfirmDefault}
+        title="Change the default transport?"
+        description={`New messages without a domain-specific transport will use ${entry.label}.`}
+        confirmLabel="Set default transport"
+        onConfirm={() => {
+          setConfirmDefault(false)
+          void onMakeDefault()
+        }}
+      />
       <div className="flex flex-wrap gap-2">
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={save.isPending || Object.keys(draft).length === 0}
-          onClick={() => {
-            const credentials: Record<string, string> = {}
-            const configValues: Record<string, string> = {}
-            for (const [key, value] of Object.entries(draft)) {
-              if (key.startsWith('cfg:')) configValues[key.slice(4)] = value
-              else credentials[key] = value
-            }
-            save.mutate({
-              ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
-              ...(Object.keys(configValues).length > 0 ? { config: configValues } : {}),
-            })
-          }}
-        >
-          {save.isPending ? 'Saving…' : 'Save'}
-        </Button>
-        <Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>
-          {test.isPending ? 'Checking…' : 'Test connection'}
-        </Button>
+        {owner ? (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={save.isPending || (!hasSecret && Object.keys(draft).length === 0)}
+            onClick={() => {
+              const credentials: Record<string, string> = {}
+              const configValues: Record<string, string> = {}
+              for (const [key, value] of Object.entries(draft)) {
+                if (key.startsWith('cfg:')) configValues[key.slice(4)] = value
+                else credentials[key] = value
+              }
+              save.mutate({
+                includeCredentials: true,
+                ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
+                ...(Object.keys(configValues).length > 0 ? { config: configValues } : {}),
+              })
+            }}
+          >
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        ) : null}
+        {canTest ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={test.isPending}
+            onClick={() => test.mutate()}
+          >
+            {test.isPending ? 'Checking…' : 'Test connection'}
+          </Button>
+        ) : null}
         {isDefault ? (
           <span className="self-center text-[12px] font-medium text-positive">
             Default transport
           </span>
-        ) : (
+        ) : owner ? (
           <Button
             variant="ghost"
             size="sm"
-            disabled={save.isPending}
-            onClick={() => void onMakeDefault()}
+            disabled={save.isPending || (graph && !graphTestSender)}
+            onClick={() => setConfirmDefault(true)}
           >
             Make default
           </Button>
-        )}
-        {config ? (
+        ) : null}
+        {owner && config ? (
           <Button
             variant="ghost"
             size="sm"

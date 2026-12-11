@@ -32,6 +32,25 @@ export const users = sqliteTable(
   (t) => [uniqueIndex('users_email').on(t.email)],
 )
 
+export const externalIdentities = sqliteTable(
+  'external_identities',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider', { enum: ['microsoft'] }).notNull(),
+    tenantId: text('tenant_id').notNull(),
+    objectId: text('object_id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('external_identities_subject').on(t.provider, t.tenantId, t.objectId),
+    uniqueIndex('external_identities_provider_user').on(t.provider, t.userId),
+    index('external_identities_user').on(t.userId),
+  ],
+)
+
 export const memberships = sqliteTable(
   'memberships',
   {
@@ -294,7 +313,7 @@ export const webauthnChallenges = sqliteTable(
     id: text('id').primaryKey(),
     challenge: text('challenge').notNull(),
     userId: text('user_id'),
-    kind: text('kind', { enum: ['register', 'authenticate'] }).notNull(),
+    kind: text('kind', { enum: ['register', 'authenticate', 'microsoft_oidc'] }).notNull(),
     rpId: text('rp_id').notNull(),
     expiresAt: text('expires_at').notNull(),
     createdAt: createdAt(),

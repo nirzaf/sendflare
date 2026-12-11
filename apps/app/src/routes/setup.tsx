@@ -607,6 +607,8 @@ function FirstKeyStep({
 }
 
 function DoneStep() {
+  const state = useInstance()
+  const microsoft = state.status === 'ready' && state.instance.auth.microsoft
   return (
     <div className="flex flex-col">
       <h1 className="ms-display-2 m-0 mb-2.5">You’re set up</h1>
@@ -614,8 +616,17 @@ function DoneStep() {
         Everything else lives in the dashboard.
       </p>
       <Button asChild className="h-[52px] w-full rounded-md text-[15px]">
-        <a href="/app">Open the dashboard</a>
+        {microsoft ? (
+          <a href="/app/settings?section=security">Link your Microsoft account</a>
+        ) : (
+          <a href="/app">Open the dashboard</a>
+        )}
       </Button>
+      {microsoft ? (
+        <a className="mt-4 text-sm text-accent underline" href="/app">
+          Continue to the dashboard
+        </a>
+      ) : null}
     </div>
   )
 }

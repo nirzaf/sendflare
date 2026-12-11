@@ -31,7 +31,7 @@ import type { Column } from '~/components/app/data-table.tsx'
 import { DataTable } from '~/components/app/data-table.tsx'
 import { shortDate } from '~/components/app/format.ts'
 import { PageHeader } from '~/components/app/page.tsx'
-import { useApi, useEnvironment } from '~/components/app/scope.tsx'
+import { useApi, useCanManageSending, useEnvironment } from '~/components/app/scope.tsx'
 import { EmptyState, QueryState } from '~/components/app/states.tsx'
 import type { TemplateRecord } from '~/lib/api-client.ts'
 import { errorMessage, qk } from '~/lib/query.ts'
@@ -59,6 +59,7 @@ const slugify = (value: string): string =>
     .slice(0, 60)
 
 function Templates() {
+  const canManage = useCanManageSending()
   const api = useApi()
   const environment = useEnvironment()
   const queryClient = useQueryClient()
@@ -178,7 +179,7 @@ function Templates() {
       align: 'right',
       cell: (row) => (
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+          <DropdownMenuTrigger asChild disabled={!canManage}>
             <Button variant="ghost" size="sm" aria-label={`Actions for ${row.name}`}>
               <MoreHorizontal aria-hidden="true" />
             </Button>
@@ -206,7 +207,7 @@ function Templates() {
         title="One body, many sends"
         description="Broadcasts and automations reference a template by id, so editing here changes what they send next — never what they have already sent."
         actions={
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button size="sm" disabled={!canManage} onClick={() => setCreating(true)}>
             <FileCode2 aria-hidden="true" />
             New template
           </Button>
@@ -224,7 +225,11 @@ function Templates() {
             icon={FileCode2}
             title="No templates yet"
             description="A template holds the subject and body, and every version of both, so a send can always be traced back to the exact markup that produced it."
-            action={{ label: 'Create a template', onClick: () => setCreating(true) }}
+            action={
+              canManage
+                ? { label: 'Create a template', onClick: () => setCreating(true) }
+                : { label: 'Open overview', href: '/app' }
+            }
           />
         }
       >

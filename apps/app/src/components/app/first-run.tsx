@@ -44,21 +44,25 @@ export const FirstRunChecklist = ({ enabled }: { enabled: boolean }) => {
   // four unticked rows while it loads tells a configured instance it is empty.
   if (!enabled || !domains.data || !providers.data || !keys.data) return null
 
-  const verified = domains.data.data.filter((domain) => domain.status === 'verified')
+  const verified = domains.data.data.filter(
+    (domain) =>
+      domain.status === 'verified' ||
+      (domain.provider === 'microsoft_graph' && domain.status === 'external'),
+  )
   // `default_provider` is what a send would leave through with nothing
   // configured here — on Cloudflare that is a real answer, so an instance with
   // no stored transport is not necessarily an instance that cannot send.
-  const transport =
-    providers.data.data.find((provider) => provider.enabled)?.provider ??
-    providers.data.default_provider
+  const transport = providers.data.default_provider
+  const transportReady =
+    transport === 'microsoft_graph' ? Boolean(providers.data.graph_test_sender) : Boolean(transport)
 
   const steps = [
     {
-      done: Boolean(transport),
-      label: transport ? `Sending through ${transport}` : 'Choose a transport',
-      detail: transport
-        ? 'Mail leaves through this one until another takes priority.'
-        : 'Nothing will leave the building until there is something to hand it to.',
+      done: transportReady,
+      label: transportReady ? 'Sending transport configured' : 'Configure a sending transport',
+      detail: transportReady
+        ? 'Use the transport settings to verify the connection.'
+        : 'Add credentials and an authorized sender.',
       to: '/app/settings' as const,
       search: { section: 'provider' as const },
       cta: 'Settings → Transports',
@@ -71,8 +75,8 @@ export const FirstRunChecklist = ({ enabled }: { enabled: boolean }) => {
           : 'Verify a sending domain',
       detail:
         verified.length > 0
-          ? 'DKIM and SPF resolve, so this domain signs and aligns.'
-          : 'Receivers drop unsigned mail long before anybody reads it. The wizard publishes the records or hands you a zone file.',
+          ? 'Use the domain settings to review identity and DNS.'
+          : 'Add a domain and review the setup for its transport.',
       to: '/app/domains' as const,
       search: undefined,
       cta: 'Add a domain',
@@ -91,6 +95,7 @@ export const FirstRunChecklist = ({ enabled }: { enabled: boolean }) => {
   ]
 
   const next = steps.find((step) => !step.done)
+  if (!next) return null
 
   return (
     <section className="rounded-tile border border-line-soft bg-card p-4">
@@ -117,12 +122,6 @@ export const FirstRunChecklist = ({ enabled }: { enabled: boolean }) => {
           </li>
         ))}
       </ol>
-      {next ? null : (
-        <p className="m-0 mt-3.5 text-[13.5px] text-muted">
-          Everything is in place and nothing has been sent yet. The quickstart has a curl that
-          proves it end to end.
-        </p>
-      )}
     </section>
   )
 }

@@ -2,24 +2,34 @@ import type { EmailStatus } from '@mailysend/contracts'
 import type { Status } from '@mailysend/ui'
 import {
   Button,
-  Callout,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
   KeyValue,
   KeyValueList,
+  Label,
   LogRow,
   MonoChip,
   StatTile,
   StatusDot,
+  toast,
 } from '@mailysend/ui'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowRight, Send } from 'lucide-react'
+import { Send } from 'lucide-react'
+import { type FormEvent, useState } from 'react'
+import { SubmissionChart } from '~/components/app/charts.tsx'
 import { FirstRunChecklist } from '~/components/app/first-run.tsx'
-import { clockTime, logTime, num, pct, ratio, relativeTime } from '~/components/app/format.ts'
-import { PrivacyAdjustedOpenRate } from '~/components/app/honesty.tsx'
+import { logTime, num, relativeTime } from '~/components/app/format.ts'
 import { PageHeader, PageSection } from '~/components/app/page.tsx'
-import { useApi, useEnvironment } from '~/components/app/scope.tsx'
+import { useAppScope } from '~/components/app/scope.tsx'
 import { CardsSkeleton, EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import type { AnalyticsOverviewRecord } from '~/lib/api-client.ts'
+import { useDemo } from '~/lib/demo/state.ts'
 import { qk } from '~/lib/query.ts'
 import { appHead } from '~/seo'
 
@@ -53,203 +63,188 @@ const STATUS_MAP: Record<EmailStatus, Status> = {
 export const toBadgeStatus = (value: string): Status =>
   (STATUS_MAP as Record<string, Status | undefined>)[value] ?? 'queued'
 
-function Overview() {
-  const api = useApi()
-  const environment = useEnvironment()
+export const emailStatusLabel = (provider: string | null | undefined, status: string) =>
+  provider === 'microsoft_graph' && status === 'sent' ? 'Accepted by Microsoft' : undefined
 
+const WINDOWS = [
+  { label: '24 hours', days: 1, granularity: 'hour' },
+  { label: '7 days', days: 7, granularity: 'day' },
+  { label: '30 days', days: 30, granularity: 'day' },
+] as const
+
+function Overview() {
+  const { api, environment, user, workspaceId } = useAppScope()
+  const scope = user?.workspaces.find((workspace) => workspace.id === workspaceId)
+  const demo = useDemo()
+  const [windowIndex, setWindowIndex] = useState(0)
+  const [testOpen, setTestOpen] = useState(false)
+  const window = WINDOWS[windowIndex] ?? WINDOWS[0]
   const analytics = useQuery({
-    queryKey: qk.analytics(environment, { window: '24h', granularity: 'hour' }),
-    queryFn: () => api.analytics({ granularity: 'hour', audience_class: 'human' }),
-    // The counters are the one thing on the dashboard that is meant to be live.
+    queryKey: qk.analytics(environment, {
+      view: 'operations',
+      days: window.days,
+      granularity: window.granularity,
+    }),
+    queryFn: () => {
+      const to = new Date()
+      const from = new Date(to.getTime() - window.days * 86_400_000)
+      return api.operationalAnalytics({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        granularity: window.granularity,
+      })
+    },
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   })
 
   const recent = useQuery({
-    queryKey: qk.emails(environment, { recent: true }),
+    queryKey: qk.emails(environment, { limit: 8 }),
     queryFn: () => api.listEmails({ limit: 8 }),
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   })
 
   const totals = analytics.data?.totals
-  const series = analytics.data?.timeseries ?? []
-  const peak = Math.max(1, ...series.map((point) => point.sent))
+  const queue = analytics.data?.queue
 
   return (
     <>
       <PageHeader
-        eyebrow="Overview"
-        title="Everything that left the building"
-        description="The last 24 hours, refreshed every 30 seconds. Numbers are for this workspace and this environment only — Analytics has the 30-day view."
+        title="Overview"
+        description="Message activity and queue health for this workspace and environment."
         actions={
           <>
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/app/logs">
-                Open logs
-                <ArrowRight aria-hidden="true" />
-              </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/app/logs">View emails</Link>
             </Button>
-            <Button asChild size="sm">
-              <Link to="/app/broadcasts/new">
+            {!demo &&
+            (scope?.role === 'owner' ||
+              scope?.role === 'developer' ||
+              scope?.role === 'marketer') ? (
+              <Button type="button" size="sm" onClick={() => setTestOpen(true)}>
                 <Send aria-hidden="true" />
-                New broadcast
-              </Link>
-            </Button>
+                Send test email
+              </Button>
+            ) : null}
           </>
         }
       />
+      <TestEmailDialog open={testOpen} onOpenChange={setTestOpen} />
+      <FirstRunChecklist enabled={!demo && scope?.role === 'owner'} />
 
-      {/*
-        Only while the instance has nothing to show. It reads the current state
-        of the three prerequisites rather than a stored "onboarded" flag, so it
-        is accurate on an instance that was set up months ago and has simply
-        gone quiet, and it asks for nothing while there is traffic to look at.
-      */}
-      <FirstRunChecklist enabled={!recent.isLoading && (recent.data?.data.length ?? 0) === 0} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0">
+          <legend className="sr-only">Dashboard time range</legend>
+          {WINDOWS.map(({ label }, index) => (
+            <Button
+              key={label}
+              type="button"
+              size="sm"
+              variant={index === windowIndex ? 'outline' : 'ghost'}
+              aria-pressed={index === windowIndex}
+              onClick={() => setWindowIndex(index)}
+            >
+              {label}
+            </Button>
+          ))}
+        </fieldset>
+        {analytics.dataUpdatedAt ? (
+          <span className="text-xs text-muted">
+            Last refreshed {logTime(new Date(analytics.dataUpdatedAt).toISOString())}
+          </span>
+        ) : null}
+      </div>
 
-      {analytics.isLoading ? (
-        <CardsSkeleton count={5} />
-      ) : analytics.error ? (
+      {analytics.error ? (
         <ErrorState
           error={analytics.error}
-          subject="the live counters"
+          subject="message metrics"
           onRetry={() => void analytics.refetch()}
         />
-      ) : totals ? (
+      ) : null}
+      {analytics.isLoading ? <CardsSkeleton count={5} /> : null}
+      {totals ? (
         <>
-          <div
-            className="grid gap-3"
-            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}
-          >
-            <StatTile label="Sent" value={num(totals.sent)} />
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(144px,1fr))] gap-3">
+            <StatTile
+              label="Submitted"
+              value={num(totals.submitted)}
+              delta={environment === 'test' ? 'Simulated submissions' : 'Provider acceptance'}
+            />
             <StatTile
               label="Delivered"
-              value={ratio(totals.delivered, totals.sent)}
-              delta={`${num(totals.delivered)} messages`}
-              intent="positive"
-            />
-            <StatTile
-              label="Bounced"
-              value={num(totals.bounced)}
-              delta={ratio(totals.bounced, totals.sent)}
-              intent={totals.bounced > 0 ? 'negative' : 'neutral'}
-              tone={totals.sent > 0 && totals.bounced / totals.sent > 0.02 ? 'alert' : 'paper'}
-            />
-            <StatTile
-              label="Complained"
-              value={num(totals.complained)}
-              delta={ratio(totals.complained, totals.sent)}
-              intent={totals.complained > 0 ? 'negative' : 'neutral'}
-            />
-            <StatTile
-              label="Clicked"
-              value={num(totals.clicked)}
-              delta={ratio(totals.clicked, totals.delivered)}
-            />
-          </div>
-
-          <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-            <figure className="m-0 rounded-tile border border-line-soft bg-card p-4">
-              <figcaption className="ms-eyebrow text-[10.5px] text-muted-2">
-                sent per hour · last {series.length} buckets
-              </figcaption>
-              {series.length === 0 ? (
-                <p className="m-0 mt-4 text-[14px] text-muted">No traffic in this window yet.</p>
-              ) : (
-                <ol className="m-0 mt-4 flex h-[150px] list-none items-end gap-1.5 p-0">
-                  {series.map((point) => (
-                    <li
-                      key={point.bucket}
-                      className="flex-1"
-                      title={`${clockTime(point.bucket)} · ${num(point.sent)} sent`}
-                    >
-                      <span className="sr-only">
-                        {clockTime(point.bucket)}: {num(point.sent)} sent
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="block w-full rounded-[5px] bg-ink"
-                        style={{ height: `${Math.max(4, (point.sent / peak) * 150)}px` }}
-                      />
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </figure>
-
-            <PrivacyAdjustedOpenRate
-              humanOpens={totals.human_opens}
-              humanDelivered={totals.human_delivered}
-              rawOpens={totals.opened}
-              delivered={totals.delivered}
-            />
-          </div>
-
-          {totals.bounced / Math.max(1, totals.sent) > 0.05 ? (
-            <Callout
-              variant="warn"
-              title="needs attention"
-              actions={
-                <Button asChild size="sm" variant="outline">
-                  <Link to="/app/logs" search={{ status: 'bounced' }}>
-                    Show the bounces
-                  </Link>
-                </Button>
+              value={totals.tracked_submitted ? num(totals.delivered) : 'Not reported'}
+              delta={
+                totals.tracked_submitted
+                  ? `Reported for ${num(totals.tracked_submitted)} tracked-provider submissions`
+                  : 'No tracked-provider submissions'
               }
-            >
-              {pct((totals.bounced / Math.max(1, totals.sent)) * 100)} of this window bounced. Above
-              5% most receivers start throttling the whole domain, so the fix is the recipient list
-              rather than the send rate.
-            </Callout>
-          ) : null}
+            />
+            <StatTile label="Failed" value={num(totals.failed)} delta="Errors and bounces" />
+            <StatTile
+              label="Unknown"
+              value={num(totals.unknown)}
+              delta="Submission outcome uncertain"
+            />
+            <StatTile
+              label="Queued or scheduled"
+              value={queue ? num(queue.queued + queue.sending + queue.scheduled) : '—'}
+              delta="Current queue"
+            />
+          </div>
+          <SubmissionChart points={analytics.data?.series ?? []} />
         </>
       ) : null}
 
       <PageSection
-        title="Recent activity"
-        description="The last few messages, newest first."
+        title="Recent emails"
+        description="The eight newest messages in this environment."
         action={
           <Button asChild variant="link" size="sm">
-            <Link to="/app/logs">All logs →</Link>
+            <Link to="/app/logs">All emails</Link>
           </Button>
         }
       >
-        {recent.isLoading ? (
-          <TableSkeleton rows={5} columns={3} />
-        ) : recent.error ? (
+        {recent.error ? (
           <ErrorState
             error={recent.error}
-            subject="recent activity"
+            subject="recent emails"
             onRetry={() => void recent.refetch()}
           />
-        ) : (recent.data?.data.length ?? 0) === 0 ? (
+        ) : null}
+        {recent.isLoading ? <TableSkeleton rows={5} columns={3} /> : null}
+        {recent.data?.data.length === 0 ? (
           <EmptyState
             icon={Send}
-            title="Nothing sent yet"
-            description="Send your first message with an API key, or start with a broadcast to an audience."
-            action={{ label: 'Create an API key', href: '/app/api-keys' }}
-            secondaryAction={{ label: 'Read the quickstart', href: '/docs#quickstart' }}
+            title="No emails yet"
+            description="Send a test email or use a Test API key to try the request flow."
+            action={{ label: 'API keys', href: '/app/api-keys' }}
+            secondaryAction={{ label: 'API quickstart', href: '/docs#quickstart' }}
           />
-        ) : (
+        ) : null}
+        {recent.data?.data.length ? (
           <div className="overflow-hidden rounded-tile border border-line-soft bg-card">
-            {recent.data?.data.map((email) => (
+            {recent.data.data.map((email) => (
               <LogRow
                 key={email.id}
+                showBadge
                 status={toBadgeStatus(email.last_event)}
+                statusLabel={emailStatusLabel(email.provider, email.last_event)}
+                context={`${email.from} · ${email.provider ?? 'unassigned'}`}
                 timestamp={logTime(email.created_at)}
                 recipient={email.to[0] ?? '—'}
                 subject={email.subject}
                 details={
                   <KeyValueList>
                     <KeyValue label="Message" value={email.id} mono />
-                    <KeyValue label="From" value={email.from} mono />
                     <KeyValue label="Created" value={relativeTime(email.created_at)} />
-                    <KeyValue label="Provider" value={email.provider ?? 'unassigned'} mono />
                     <KeyValue
                       label=""
                       value={
                         <Button asChild variant="link" size="sm">
                           <Link to="/app/emails/$emailId" params={{ emailId: email.id }}>
-                            Open message →
+                            Open message
                           </Link>
                         </Button>
                       }
@@ -259,13 +254,74 @@ function Overview() {
               />
             ))}
           </div>
-        )}
+        ) : null}
       </PageSection>
 
       <PageSection title="Queue">
-        <QueuePanel queue={analytics.data?.queue} loading={analytics.isLoading} />
+        <QueuePanel queue={queue} loading={analytics.isLoading} />
       </PageSection>
     </>
+  )
+}
+
+function TestEmailDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { api, environment } = useAppScope()
+  const queryClient = useQueryClient()
+  const send = useMutation({
+    mutationFn: ({ from, to }: { from: string; to: string }) => api.sendTestEmail(from, to),
+    onSuccess: () => {
+      toast.success('Test email recorded.')
+      if (environment === 'test') void queryClient.invalidateQueries()
+      onOpenChange(false)
+    },
+  })
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (send.isPending) return
+    const data = new FormData(event.currentTarget)
+    send.mutate({ from: String(data.get('from') ?? ''), to: String(data.get('to') ?? '') })
+  }
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!send.isPending) {
+          send.reset()
+          onOpenChange(next)
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Send test email</DialogTitle>
+          <DialogDescription>
+            Records a message in Test. No mail provider receives it.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-3">
+          <Label htmlFor="test-email-from">Sender</Label>
+          <Input type="email" name="from" id="test-email-from" required />
+          <Label htmlFor="test-email-to">Recipient</Label>
+          <Input type="email" name="to" id="test-email-to" required />
+          {send.error ? (
+            <p role="alert" className="m-0 text-sm text-negative">
+              {send.error.message}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="submit" disabled={send.isPending}>
+              {send.isPending ? 'Recording…' : 'Record test email'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

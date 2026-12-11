@@ -30,7 +30,7 @@ import type { Column } from '~/components/app/data-table.tsx'
 import { DataTable } from '~/components/app/data-table.tsx'
 import { relativeTime, shortDate } from '~/components/app/format.ts'
 import { PageHeader } from '~/components/app/page.tsx'
-import { useApi, useEnvironment } from '~/components/app/scope.tsx'
+import { useApi, useCanManageSending, useEnvironment } from '~/components/app/scope.tsx'
 import { SecretOnceDialog } from '~/components/app/secret-once.tsx'
 import { EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import type { ApiKeyRecord, CreatedApiKeyRecord, Environment } from '~/lib/api-client.ts'
@@ -58,6 +58,7 @@ const keyStatus = (key: ApiKeyRecord): Status => {
 const prefix = (environment: Environment): string => `ms_${environment}_`
 
 function ApiKeys() {
+  const canManage = useCanManageSending()
   const api = useApi()
   const environment = useEnvironment()
   const queryClient = useQueryClient()
@@ -164,7 +165,7 @@ function ApiKeys() {
       align: 'right',
       srOnlyHeader: true,
       cell: (row) => (
-        <Button variant="ghost" size="sm" onClick={() => setRevoking(row)}>
+        <Button variant="ghost" size="sm" disabled={!canManage} onClick={() => setRevoking(row)}>
           Revoke
         </Button>
       ),
@@ -178,7 +179,7 @@ function ApiKeys() {
         title="API keys"
         description={`Keys are scoped to one environment. A key created here carries the ${prefix(environment)} prefix and can only touch ${environment} data.`}
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" disabled={!canManage} onClick={() => setCreateOpen(true)}>
             <Plus aria-hidden="true" />
             Create key
           </Button>
@@ -206,7 +207,11 @@ function ApiKeys() {
           icon={KeyRound}
           title="No API keys in this environment"
           description="A key is how the API knows it is you. The token is shown once, at creation, and never again."
-          action={{ label: 'Create your first key', onClick: () => setCreateOpen(true) }}
+          action={
+            canManage
+              ? { label: 'Create your first key', onClick: () => setCreateOpen(true) }
+              : { label: 'Open overview', href: '/app' }
+          }
           secondaryAction={{ label: 'Read the quickstart', href: '/docs#quickstart' }}
         />
       ) : (

@@ -25,6 +25,8 @@ export interface Instance {
     device: boolean
     /** True only when the instance has a full OIDC configuration. */
     oidc?: boolean
+    /** Single-tenant Microsoft configuration is available on a claimed instance. */
+    microsoft?: boolean
     /** What the button should say, e.g. "Okta". */
     oidc_label?: string | null
   }

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import {
@@ -8,7 +8,7 @@ import {
   createApiClient,
   type Environment,
 } from '~/lib/api-client.ts'
-import { qk } from '~/lib/query.ts'
+import { createQueryClient, qk } from '~/lib/query.ts'
 
 /**
  * Who is asking, on behalf of which workspace, in which environment.
@@ -70,17 +70,19 @@ export const AppScopeProvider = ({ children }: { children: ReactNode }) => {
     if (storedWorkspace) setWorkspaceIdState(storedWorkspace)
   }, [])
 
-  const api = useMemo(
-    () => createApiClient({ environment, workspaceId }),
-    [environment, workspaceId],
-  )
-
   const userQuery = useQuery({
     queryKey: qk.me(),
-    queryFn: () => api.me(),
-    staleTime: 5 * 60_000,
+    queryFn: () => createApiClient({ environment: 'live' }).me(),
     retry: false,
   })
+  const activeWorkspace =
+    userQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId)?.id ??
+    userQuery.data?.workspaces[0]?.id
+  const api = useMemo(
+    () => createApiClient({ environment, workspaceId: activeWorkspace }),
+    [environment, activeWorkspace],
+  )
+  const scopeKey = JSON.stringify([userQuery.data?.id, activeWorkspace, environment])
 
   const value = useMemo<AppScope>(
     () => ({
@@ -89,7 +91,7 @@ export const AppScopeProvider = ({ children }: { children: ReactNode }) => {
         setEnvironmentState(next)
         writeStored(ENV_STORAGE_KEY, next)
       },
-      workspaceId: workspaceId ?? userQuery.data?.workspaces[0]?.id,
+      workspaceId: activeWorkspace,
       setWorkspaceId: (id) => {
         setWorkspaceIdState(id)
         writeStored(WORKSPACE_STORAGE_KEY, id)
@@ -99,10 +101,19 @@ export const AppScopeProvider = ({ children }: { children: ReactNode }) => {
       userLoading: userQuery.isLoading,
       userError: userQuery.error instanceof ApiClientError ? userQuery.error : null,
     }),
-    [environment, workspaceId, api, userQuery.data, userQuery.isLoading, userQuery.error],
+    [environment, activeWorkspace, api, userQuery.data, userQuery.isLoading, userQuery.error],
   )
 
-  return <AppScopeContext.Provider value={value}>{children}</AppScopeContext.Provider>
+  return (
+    <AppScopeContext.Provider value={value}>
+      <ScopedQueries key={scopeKey}>{children}</ScopedQueries>
+    </AppScopeContext.Provider>
+  )
+}
+
+function ScopedQueries({ children }: { children: ReactNode }) {
+  const [client] = useState(createQueryClient)
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 
 export const useAppScope = (): AppScope => {
@@ -113,3 +124,9 @@ export const useAppScope = (): AppScope => {
 
 export const useApi = (): ApiClient => useAppScope().api
 export const useEnvironment = (): Environment => useAppScope().environment
+
+export function useCanManageSending(): boolean {
+  const { user, workspaceId } = useAppScope()
+  const role = user?.workspaces.find((workspace) => workspace.id === workspaceId)?.role
+  return role === 'owner' || role === 'developer'
+}

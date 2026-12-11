@@ -55,6 +55,39 @@ unverified token would let anyone with a text editor sign in as anyone.
 
 ## OpenID Connect
 
+### Microsoft work or school accounts
+
+Use a dedicated confidential **Web** registration in Microsoft Entra and select accounts
+in this organizational directory. Set `MS_OIDC_ISSUER` to
+`https://login.microsoftonline.com/<tenant-guid>/v2.0`, set `MS_OIDC_CLIENT_ID` and
+`MS_OIDC_CLIENT_SECRET`, and leave `MS_OIDC_AUTO_PROVISION=false`. Microsoft mode always
+requires an existing account link. `MS_OIDC_ALLOWED_DOMAINS` applies to generic OIDC.
+
+Register the exact `${MS_PUBLIC_URL}/v1/auth/oidc/callback` as a Web redirect URI.
+For example, use `https://mail-api.quadrate.lk/v1/auth/oidc/callback` for the Studytomy
+deployment, or `http://localhost:8917/v1/auth/oidc/callback` for local development with
+`MS_PUBLIC_URL=http://localhost:8917`. The browser URL, configured public URL, and Entra
+registration must agree. Store the client secret as a Wrangler secret or in the Node
+process environment. To rotate it, create a replacement in Entra, update the deployment,
+test a linked account's sign-in, and then retire the previous secret.
+
+1. Claim the instance at `/setup` using its normal claim and passkey flow.
+2. Sign in with your existing local method, then open **Settings → Access** within ten
+   minutes and choose **Link Microsoft account**. Select your work or school account in
+   the configured tenant. Keep your passkey and recovery codes available.
+3. On subsequent visits choose **Continue with Microsoft**. If the tenant account is
+   unavailable, use **Other sign-in methods** to return to your local account.
+
+Microsoft sign-in requests `openid`, `profile`, and `email`. The server matches the
+verified tenant and object IDs to the existing local member. A changed email or directory
+role does not change that member's identity or workspace role. [Microsoft ID token claims](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference)
+
+Use separate registrations for the Microsoft 365 administrator snapshot (`MS_M365_CONNECT_*`,
+delegated `User.Read`) and sending through Graph (`MS_GRAPH_*`, application credentials scoped
+to sender mailboxes). [Microsoft Graph configuration](MICROSOFT_GRAPH.md)
+
+### Generic identity providers
+
 | Variable | Meaning |
 |---|---|
 | `MS_OIDC_ISSUER` | Issuer URL, e.g. `https://acme.okta.com` |
@@ -93,7 +126,7 @@ decision has already been made on attacker-controlled input.
 Discovery and JWKS are cached in KV for an hour, so a sign-in is not a hard
 dependency on the provider being up at exactly that moment.
 
-**Who gets in.** On an **unclaimed** instance the first person through any door
+**Who gets in.** For generic OIDC on an **unclaimed** instance the first person through this door
 becomes the owner — the same rule the passkey and Access paths follow — subject
 to `MS_OWNER_EMAIL` when it is set. Afterwards, only existing members sign in,
 unless `MS_OIDC_AUTO_PROVISION=true` **and** a domain allowlist is set. A claimed

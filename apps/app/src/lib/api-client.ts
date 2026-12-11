@@ -415,6 +415,20 @@ export const AnalyticsOverview = z.object({
 })
 export type AnalyticsOverviewRecord = z.infer<typeof AnalyticsOverview>
 
+const OperationalCounts = z.object({
+  submitted: z.number(),
+  failed: z.number(),
+  unknown: z.number(),
+  delivered: z.number(),
+  tracked_submitted: z.number(),
+})
+const OperationalAnalytics = z.object({
+  totals: OperationalCounts,
+  series: z.array(OperationalCounts.extend({ bucket: z.string() })),
+  queue: AnalyticsOverview.shape.queue,
+})
+export type OperationalPoint = z.infer<typeof OperationalAnalytics>['series'][number]
+
 /**
  * Placement is not a plain list: every response carries whether the figures
  * were measured against seed mailboxes or estimated from delivery events, and
@@ -988,6 +1002,17 @@ export const createApiClient = (scope: RequestScope) => {
     // --- emails & logs -----------------------------------------------------
     listEmails: (params: ListParams & Record<string, unknown> = {}) =>
       get('/emails', list(Email), params),
+    sendTestEmail: (from: string, to: string) =>
+      request('/emails', z.object({ id: z.string() }), {
+        method: 'POST',
+        scope: { ...scope, environment: 'test' },
+        body: {
+          from,
+          to: [to],
+          subject: 'Transactional email test',
+          text: 'This test records a message without submitting it to a mail provider.',
+        },
+      }),
     getEmail: (id: string) => get(`/emails/${id}`, Email),
     // `/logs/:id`, not `/emails/:id/detail`: the drawer's payload is the log
     // read — row, timeline, SMTP conversation, webhook attempts and the spooled
@@ -1240,6 +1265,8 @@ export const createApiClient = (scope: RequestScope) => {
     // computed over ranges that drifted apart between requests.
     analytics: (params: AnalyticsParams = {}) =>
       get('/analytics/dashboard', AnalyticsOverview, params),
+    operationalAnalytics: (params: AnalyticsParams) =>
+      get('/analytics/dashboard', OperationalAnalytics, { ...params, view: 'operations' }),
     placement: (params: AnalyticsParams = {}) =>
       get('/analytics/placement', PlacementReport, params),
 
@@ -1255,6 +1282,7 @@ export const createApiClient = (scope: RequestScope) => {
       get(
         '/providers',
         listResponse(ProviderConfig).extend({
+          graph_test_sender: z.string().nullable().optional(),
           environment_fallback: z.array(ProviderName).default([]),
           /**
            * What a send would actually leave through with nothing enabled here.

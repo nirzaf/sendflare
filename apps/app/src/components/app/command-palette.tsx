@@ -152,10 +152,10 @@ const CommandPalette = () => {
   })
 
   const go = useCallback(
-    (to: string) => {
+    (to: string, search?: { section: 'provider' }) => {
       setOpen(false)
       setSearch('')
-      void navigate({ to })
+      void navigate({ to, search })
     },
     [navigate, setOpen],
   )
@@ -207,9 +207,9 @@ const CommandPalette = () => {
           <CommandGroup key={group.label} heading={group.label}>
             {group.items.map((item) => (
               <CommandItem
-                key={item.to}
+                key={item.label}
                 value={`${item.label} ${item.keywords ?? ''}`}
-                onSelect={() => go(item.to)}
+                onSelect={() => go(item.to, item.search)}
               >
                 <item.icon className="size-4 text-muted-2" />
                 <span>{item.label}</span>

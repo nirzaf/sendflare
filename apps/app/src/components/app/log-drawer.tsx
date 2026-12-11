@@ -308,7 +308,7 @@ export const LogDrawer = ({ emailId }: { emailId: string }) => {
   return (
     <div className="flex flex-col gap-3">
       {message.provider === 'microsoft_graph' && message.status === 'sent' ? (
-        <Callout variant="info" title="Accepted by Exchange Online">
+        <Callout variant="info" title="Accepted by Microsoft">
           Microsoft Graph returned HTTP 202. This confirms acceptance for processing, not delivery
           to the recipient. Graph does not send delivery event callbacks.
         </Callout>

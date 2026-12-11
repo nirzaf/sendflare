@@ -246,11 +246,22 @@ providers.get('/', async (c) => {
     data.push(toPublic(row, credentials))
   }
 
+  const graph =
+    ctx.actor.userId && ctx.actor.role === 'owner'
+      ? await buildProviderFor(ctx.sql, ctx.workspace.id, 'microsoft_graph', ctx.env)
+      : null
+
   return json({
     object: 'list',
     data,
     has_more: false,
     next_cursor: null,
+    ...(ctx.actor.userId && ctx.actor.role === 'owner'
+      ? {
+          graph_test_sender:
+            graph instanceof MicrosoftGraphProvider ? (graph.authorizedSenders[0] ?? null) : null,
+        }
+      : {}),
     /**
      * The honest bit. When a workspace has configured nothing, sending does not
      * stop — it falls back to the deployment's environment variables — and an
@@ -289,6 +300,7 @@ providers.put('/:name', async (c) => {
 
   const name = parseName(c.req.param('name'))
   const body = PutBody.parse(await c.req.json())
+  if (name === 'microsoft_graph' && !ctx.actor.userId) throw apiError('workspace_owner_required')
   if (name === 'microsoft_graph' && (!ctx.env.MS_DATA_KEY || ctx.env.MS_DATA_KEY.length < 32)) {
     throw apiError('validation_error', {
       message:
@@ -313,13 +325,61 @@ providers.put('/:name', async (c) => {
     : {}
   const merged = { ...current }
   for (const [key, value] of Object.entries(body.credentials ?? {})) {
+    if (name === 'microsoft_graph' && value === '') continue
+    if (
+      name === 'microsoft_graph' &&
+      (key === 'tenant_id' || key === 'client_id') &&
+      !z.string().uuid().safeParse(value.trim()).success
+    ) {
+      throw apiError('validation_error', {
+        param: key,
+        message: 'Enter a valid Microsoft Entra UUID.',
+      })
+    }
     if (value === '') delete merged[key]
-    else merged[key] = value
+    else merged[key] = name === 'microsoft_graph' && key !== 'client_secret' ? value.trim() : value
   }
 
   const config = {
     ...(existing?.config ? JSON.parse(existing.config) : {}),
     ...(body.config ?? {}),
+  }
+  if (name === 'microsoft_graph') {
+    const supplied = body.config?.authorized_senders
+    if (supplied !== undefined) {
+      const senders = String(supplied)
+        .split(/[\n,;]/)
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean)
+      if (senders.some((sender) => !z.string().email().safeParse(sender).success)) {
+        throw apiError('validation_error', {
+          param: 'authorized_senders',
+          message: 'Enter exact sender mailbox email addresses.',
+        })
+      }
+      config.authorized_senders = Array.from(new Set(senders)).join('\n')
+    }
+    for (const [key, max] of Object.entries({
+      max_messages_per_minute: 30,
+      max_recipients_per_message: 500,
+      max_recipients_per_day: 10_000,
+      max_concurrent_requests: 20,
+    })) {
+      const value = body.config?.[key]
+      if (value === undefined) continue
+      if (value === '') {
+        delete config[key]
+        continue
+      }
+      const count = Number(value)
+      if (typeof value === 'boolean' || !Number.isInteger(count) || count < 1 || count > max) {
+        throw apiError('validation_error', {
+          param: key,
+          message: `Enter a whole number between 1 and ${max}.`,
+        })
+      }
+      config[key] = count
+    }
   }
   const now = new Date().toISOString()
   const id = existing?.id ?? newId('providerConfig')
@@ -418,6 +478,8 @@ providers.post('/:name/test-send', async (c) => {
   const ctx = c.get('ctx')
   requireScope(ctx.actor, 'settings:write')
   requireRole(ctx.actor, 'owner')
+  if (!ctx.actor.userId) throw apiError('workspace_owner_required')
+  if (c.req.header('origin') !== new URL(ctx.publicUrl).origin) throw apiError('invalid_origin')
 
   const name = parseName(c.req.param('name'))
   if (name !== 'microsoft_graph') {

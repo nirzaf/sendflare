@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { KeyRound, Search, SearchX } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
+import { CopyValue } from '~/components/app/copy-value.tsx'
 import { CursorPager } from '~/components/app/data-table.tsx'
 import type { AppliedFilter, FilterDefinition } from '~/components/app/filters.tsx'
 import { FilterBar } from '~/components/app/filters.tsx'
@@ -13,7 +14,7 @@ import { PageHeader } from '~/components/app/page.tsx'
 import { useApi, useEnvironment } from '~/components/app/scope.tsx'
 import { EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import { qk } from '~/lib/query.ts'
-import { toBadgeStatus } from '~/routes/app/index.tsx'
+import { emailStatusLabel, toBadgeStatus } from '~/routes/app/index.tsx'
 import { appHead } from '~/seo'
 
 /**
@@ -29,6 +30,7 @@ interface LogsSearch {
   tag?: string
   domain_id?: string
   provider?: string
+  sender?: string
   q?: string
   from?: string
   to?: string
@@ -38,12 +40,13 @@ const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined
 
 export const Route = createFileRoute('/app/logs')({
-  head: () => appHead('Logs'),
+  head: () => appHead('Emails'),
   validateSearch: (search: Record<string, unknown>): LogsSearch => ({
     status: text(search.status),
     tag: text(search.tag),
     domain_id: text(search.domain_id),
     provider: text(search.provider),
+    sender: text(search.sender),
     q: text(search.q),
     from: text(search.from),
     to: text(search.to),
@@ -51,7 +54,7 @@ export const Route = createFileRoute('/app/logs')({
   component: Logs,
 })
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 25
 
 const STATUS_OPTIONS = [
   'queued',
@@ -138,7 +141,11 @@ function Logs() {
 
   const filtersApplied = FILTER_IDS.some((id) => search[id] !== undefined)
   const anyNarrowing =
-    filtersApplied || search.q !== undefined || search.from !== undefined || search.to !== undefined
+    filtersApplied ||
+    search.q !== undefined ||
+    search.sender !== undefined ||
+    search.from !== undefined ||
+    search.to !== undefined
 
   const emails = useQuery({
     queryKey: qk.emails(environment, { ...search, after }),
@@ -147,9 +154,11 @@ function Logs() {
         limit: PAGE_SIZE,
         after,
         status: search.status,
-        tag: search.tag,
+        tag_name: search.tag?.split(':')[0],
+        tag_value: search.tag?.split(':').slice(1).join(':') || undefined,
         domain_id: search.domain_id,
         provider: search.provider,
+        sender: search.sender,
         q: search.q,
         from: search.from,
         to: search.to,
@@ -212,8 +221,7 @@ function Logs() {
   return (
     <>
       <PageHeader
-        eyebrow="Logs"
-        title="Every message, and what happened to it"
+        title="Emails"
         description="Filters live in the URL, so a narrowed log is a link you can send to someone else. The list refreshes every 15 seconds while it is unfiltered."
         toolbar={
           <FilterBar
@@ -222,7 +230,7 @@ function Logs() {
             onChange={onFiltersChange}
             extra={
               <>
-                <div className="relative flex min-w-[240px] items-center">
+                <div className="relative flex w-full items-center sm:w-60">
                   <label htmlFor={searchInputId} className="sr-only">
                     Search recipient or subject
                   </label>
@@ -239,6 +247,30 @@ function Logs() {
                     onChange={(event) => setDraftQuery(event.target.value)}
                   />
                 </div>
+                <form
+                  className="flex w-full gap-2 sm:w-auto"
+                  key={search.sender ?? ''}
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const sender = String(
+                      new FormData(event.currentTarget).get('sender') ?? '',
+                    ).trim()
+                    void navigate({
+                      search: (previous) => ({ ...previous, sender: sender || undefined }),
+                    })
+                  }}
+                >
+                  <Input
+                    type="email"
+                    name="sender"
+                    defaultValue={search.sender}
+                    aria-label="Filter by sender"
+                    placeholder="Sender email"
+                  />
+                  <Button type="submit" size="sm" variant="outline">
+                    Filter sender
+                  </Button>
+                </form>
                 <DateRangePicker
                   value={range}
                   placeholder="Any date"
@@ -291,11 +323,14 @@ function Logs() {
                 key={email.id}
                 showBadge
                 status={toBadgeStatus(email.last_event)}
+                statusLabel={emailStatusLabel(email.provider, email.last_event)}
+                context={`${email.from} · ${email.provider ?? 'unassigned'}`}
                 timestamp={logTime(email.created_at)}
                 recipient={email.to[0] ?? '—'}
                 subject={email.subject}
                 details={
                   <div className="flex flex-col gap-3">
+                    <CopyValue value={email.id} label="Message ID" />
                     <LogDrawer emailId={email.id} />
                     <Button asChild variant="link" size="sm" className="self-start">
                       <Link to="/app/emails/$emailId" params={{ emailId: email.id }}>

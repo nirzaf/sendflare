@@ -25,8 +25,8 @@ const saveGraph = (config: Record<string, unknown> = {}) =>
     body: JSON.stringify({
       enabled: true,
       credentials: {
-        tenant_id: 'tenant-test',
-        client_id: 'client-test',
+        tenant_id: 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719',
+        client_id: '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05',
         client_secret: 'client-secret-test',
       },
       config: { authorized_senders: 'sender@acme.test', ...config },
@@ -102,8 +102,8 @@ describe('Microsoft Graph configuration and authorization', () => {
     expect(stored?.credentials).toBeTruthy()
     expect(stored?.credentials).not.toContain('client-secret-test')
     await expect(decryptCredentials(stored!.credentials, h.env)).resolves.toEqual({
-      tenant_id: 'tenant-test',
-      client_id: 'client-test',
+      tenant_id: 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719',
+      client_id: '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05',
       client_secret: 'client-secret-test',
     })
 
@@ -144,10 +144,19 @@ describe('Microsoft Graph configuration and authorization', () => {
     const testSend = await h.fetch('/v1/providers/microsoft_graph/test-send', {
       method: 'POST',
       cookie,
+      headers: { origin: 'https://mail.acme.dev' },
       body: JSON.stringify({ recipient: 'owner@example.test' }),
     })
     expect(testSend.status).toBe(200)
     expect(await testSend.json()).toMatchObject({ provider: 'microsoft_graph', status: 'accepted' })
+    expect(graphSends).toBe(1)
+    const testMode = await h.fetch('/v1/providers/microsoft_graph/test-send', {
+      method: 'POST',
+      cookie,
+      headers: { origin: 'https://mail.acme.dev', 'ms-environment': 'test' },
+      body: JSON.stringify({ recipient: 'owner@example.test' }),
+    })
+    expect(testMode.status).toBe(422)
     expect(graphSends).toBe(1)
   })
 
@@ -208,7 +217,7 @@ describe('Microsoft Graph configuration and authorization', () => {
       maxConcurrentRequests: 1,
     }
     const actor = h.env.SENDING_DOMAIN.get(
-      doName('SendingDomain', 'ws_default', 'microsoft-graph:tenant-test'),
+      doName('SendingDomain', 'ws_default', 'microsoft-graph:e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'),
     )
     const first = await actor.reserveGraph({
       reservationId: 'graph-one',
