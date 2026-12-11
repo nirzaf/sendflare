@@ -578,7 +578,7 @@ function environmentSupplies(name: Name, ctx: Ctx): boolean {
       return Boolean(
         env.MS_GRAPH_TENANT_ID &&
           env.MS_GRAPH_CLIENT_ID &&
-          env.MS_GRAPH_CLIENT_SECRET &&
+          (env.MS_GRAPH_CLIENT_SECRET_STORE || env.MS_GRAPH_CLIENT_SECRET) &&
           env.MS_GRAPH_SENDER_MAILBOXES,
       )
   }

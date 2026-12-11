@@ -81,6 +81,25 @@ function sendBatch(job: SendJob, attempts = 1) {
 }
 
 describe('Microsoft Graph configuration and authorization', () => {
+  it('recognizes the deployment Secrets Store binding without exposing its value', async () => {
+    h.env.MS_DEFAULT_PROVIDER = 'microsoft_graph'
+    h.env.MS_GRAPH_TENANT_ID = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'
+    h.env.MS_GRAPH_CLIENT_ID = '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05'
+    h.env.MS_GRAPH_SENDER_MAILBOXES = 'sender@acme.test'
+    const get = vi.fn(async () => 'bound-graph-test-secret')
+    h.env.MS_GRAPH_CLIENT_SECRET_STORE = { get }
+
+    const response = await h.fetch('/v1/providers', { cookie })
+    const result = await response.json()
+    expect(result).toMatchObject({
+      default_provider: 'microsoft_graph',
+      environment_fallback: ['microsoft_graph'],
+      graph_test_sender: 'sender@acme.test',
+    })
+    expect(get).toHaveBeenCalled()
+    expect(JSON.stringify(result)).not.toContain('bound-graph-test-secret')
+  })
+
   it('requires a dedicated data key and never returns the stored client secret', async () => {
     const missingKey = await saveGraph()
     expect(missingKey.status).toBe(422)

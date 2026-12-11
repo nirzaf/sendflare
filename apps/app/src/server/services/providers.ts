@@ -146,12 +146,18 @@ async function buildProvider(
         credentials.tenant_id ?? (allowEnvironment ? env.MS_GRAPH_TENANT_ID : undefined)
       const clientId =
         credentials.client_id ?? (allowEnvironment ? env.MS_GRAPH_CLIENT_ID : undefined)
-      const clientSecret =
-        credentials.client_secret ?? (allowEnvironment ? env.MS_GRAPH_CLIENT_SECRET : undefined)
       const senders = splitMailboxes(
         config.authorized_senders ?? (allowEnvironment ? env.MS_GRAPH_SENDER_MAILBOXES : undefined),
       )
-      if (!tenantId || !clientId || !clientSecret || senders.length === 0) return null
+      if (!tenantId || !clientId || senders.length === 0) return null
+      const clientSecret =
+        credentials.client_secret ??
+        (allowEnvironment
+          ? env.MS_GRAPH_CLIENT_SECRET_STORE
+            ? await env.MS_GRAPH_CLIENT_SECRET_STORE.get()
+            : env.MS_GRAPH_CLIENT_SECRET
+          : undefined)
+      if (!clientSecret) return null
 
       const sql = options.sql
       const workspaceId = options.workspaceId ?? 'environment'

@@ -24,6 +24,7 @@ export interface Env {
   MS_GRAPH_TENANT_ID?: string
   MS_GRAPH_CLIENT_ID?: string
   MS_GRAPH_CLIENT_SECRET?: string
+  MS_GRAPH_CLIENT_SECRET_STORE?: { get(): Promise<string> }
   MS_GRAPH_SENDER_MAILBOXES?: string
   MS_GRAPH_MAX_MESSAGES_PER_MINUTE?: string
   MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE?: string

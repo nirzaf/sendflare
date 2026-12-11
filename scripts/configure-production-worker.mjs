@@ -24,6 +24,9 @@ config.vars = {
   ...config.vars,
   MS_PUBLIC_URL: `https://${hostname}`,
   MS_DEFAULT_PROVIDER: 'microsoft_graph',
+  MS_GRAPH_TENANT_ID: '53b078b5-0f9c-4535-aca0-ab264c7a2a62',
+  MS_GRAPH_CLIENT_ID: '363ee807-b9f8-4483-9c54-f89075ded377',
+  MS_GRAPH_SENDER_MAILBOXES: 'info@quadrate.lk',
   MS_REQUIRE_CLAIM_CODE: '0',
   MS_OWNER_EMAIL: 'info@quadrate.lk',
   MS_MICROSOFT_OWNER_OBJECT_ID: 'a3181221-f163-42e6-b565-1ccf91dfa29a',
@@ -32,6 +35,11 @@ config.vars = {
 }
 config.secrets_store_secrets = [
   ...(config.secrets_store_secrets ?? []),
+  {
+    binding: 'MS_GRAPH_CLIENT_SECRET_STORE',
+    store_id: '3b2ae50054ad4d84bf717e3b84844b14',
+    secret_name: 'STUDYTOMY_PORTAL_GRAPH_CLIENT_SECRET',
+  },
   {
     binding: 'MS_OIDC_CLIENT_SECRET_STORE',
     store_id: '3b2ae50054ad4d84bf717e3b84844b14',

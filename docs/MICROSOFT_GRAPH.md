@@ -122,6 +122,12 @@ only environment fallback; a missing or invalid Graph configuration fails
 closed rather than switching to another transport. See
 [CONFIGURATION.md](CONFIGURATION.md) for deployment variables.
 
+Studytomy Portal production uses the dedicated **Studytomy Portal Graph Sender**
+registration and binds `STUDYTOMY_PORTAL_GRAPH_CLIENT_SECRET` from Cloudflare
+Secrets Store as `MS_GRAPH_CLIENT_SECRET_STORE`. Its Exchange Application RBAC
+scope and its Studytomy Portal sender allowlist both limit sending to
+`info@quadrate.lk`.
+
 Use **Test connection** to check Entra token acquisition. To verify Exchange sender
 authorization, select **Live**, enter an address you control, and confirm the sender and
 recipient in the **Send test email** dialog. For request-flow testing without provider
