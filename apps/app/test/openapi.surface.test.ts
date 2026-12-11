@@ -73,6 +73,8 @@ const INTERNAL = [
   // lock an operator out of their own instance.
   '/providers',
   '/workspace/',
+  // The dashboard's workspace-owner connection flow and Entra callback.
+  '/microsoft-365',
   // The confirmation queue the MCP server writes to and a human answers.
   '/mcp/',
   // Signed, expiring download links handed out by the endpoints that create an

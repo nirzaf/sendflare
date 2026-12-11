@@ -1,28 +1,17 @@
 name: CI
 
-# Lint, typecheck and the test suite, on every push and every pull request.
-#
-# There was no such workflow, and the gap was not theoretical: four merged
-# contributions landed with `biome format` failures in them, so `bun run lint`
-# broke on `main` and the next contributor's first command failed for reasons
-# that had nothing to do with their change. The deploy workflow does run the
-# tests, but it is manual and needs Cloudflare secrets a fork does not have —
-# which is exactly the case that most needs an answer before review.
-#
-# Nothing here touches Cloudflare. The suite runs against in-memory SQLite and
-# the Workers test pool, so a pull request from a fork gets the same answer as
-# a push to `main` and no secret has to be exposed to get it.
+# Pull requests run the same verification as pushes to main. The production
+# environment is available only to the deployment job in the canonical repo.
 on:
   push:
     branches: [main]
   pull_request:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   verify:
+    concurrency:
+      group: verify-${{ github.ref }}
+      cancel-in-progress: true
     # Pinned, not `ubuntu-latest`: that label moved to Ubuntu 26 in October
     # 2026, and a runner-image jump that changes the system Node, the SQLite
     # build or the available shell is a decision worth making deliberately
@@ -47,3 +36,62 @@ jobs:
       # reproducible on a laptop with one command rather than by reading the log
       # and guessing which of three steps to run.
       - run: bun run verify
+
+  deploy-production:
+    name: Deploy Studytomy Portal
+    if: github.repository == 'nirzaf/sendflare' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-studytomy-portal-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    environment:
+      name: production
+      url: https://mail-api.quadrate.lk
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build and validate the production Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          MS_PRODUCTION_D1_ID: ${{ vars.MS_PRODUCTION_D1_ID }}
+          MS_PRODUCTION_CACHE_KV_ID: ${{ vars.MS_PRODUCTION_CACHE_KV_ID }}
+          MS_PRODUCTION_SUPPRESSIONS_KV_ID: ${{ vars.MS_PRODUCTION_SUPPRESSIONS_KV_ID }}
+        run: |
+          bun run build:cf
+          node scripts/configure-production-worker.mjs
+          bunx --no-install wrangler deploy --dry-run --config apps/app/.output-cf/server/wrangler.production.json
+
+      - name: Deploy the current main commit to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "Skipping deployment because main advanced to $head."
+            exit 0
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo '::error::Set the CLOUDFLARE_API_TOKEN secret in the production environment.'
+            exit 1
+          fi
+          bunx --no-install wrangler deploy --config apps/app/.output-cf/server/wrangler.production.json --message "GitHub $GITHUB_SHA"
+
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 \
+            https://mail-api.quadrate.lk/v1/health | jq -e '.status == "operational" and .database == "ok"'
