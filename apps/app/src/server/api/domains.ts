@@ -1,6 +1,6 @@
 import { apiError, CreateDomainRequest, UpdateDomainRequest } from '@mailysend/contracts'
 import { doName, kvKey, newId } from '@mailysend/core'
-import type { DnsRequirement, Provider } from '@mailysend/providers'
+import { type DnsRequirement, MicrosoftGraphProvider, type Provider } from '@mailysend/providers'
 import { z } from 'zod'
 import { requireRole, requireScope } from '../auth.ts'
 import type { Ctx } from '../context.ts'
@@ -142,6 +142,36 @@ domains.get('/', async (c) => {
     .all<DomainRow>()
 
   return json(page(rows.results.map(toDomain), limit))
+})
+
+domains.get('/microsoft-tenant', async (c) => {
+  const ctx = c.get('ctx')
+  const { actor, workspace, sql, env } = ctx
+  const response = (body: object) =>
+    Response.json(body, { headers: { 'cache-control': 'private, no-store' } })
+  if (!actor.userId) throw apiError('not_signed_in')
+  requireScope(actor, 'domains:read')
+  const provider = await buildProviderFor(sql, workspace.id, 'microsoft_graph', env)
+  if (!(provider instanceof MicrosoftGraphProvider && provider.usesTenantMailboxScope)) {
+    return response({ status: 'inactive', domains: [] })
+  }
+
+  const identity = await sql
+    .prepare(
+      `SELECT 1 AS linked FROM external_identities i
+       JOIN memberships m ON m.user_id = i.user_id
+       WHERE m.workspace_id = ? AND i.user_id = ?
+         AND i.provider = 'microsoft' AND i.tenant_id = ?`,
+    )
+    .bind(workspace.id, actor.userId, provider.tenantId.toLowerCase())
+    .first()
+  if (!identity) return response({ status: 'microsoft_account_required', domains: [] })
+
+  try {
+    return response(await provider.listTenantDomains())
+  } catch {
+    return response({ status: 'unavailable', domains: [] })
+  }
 })
 
 domains.get('/:id', async (c) => {

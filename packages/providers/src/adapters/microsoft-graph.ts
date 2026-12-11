@@ -178,6 +178,57 @@ export class MicrosoftGraphProvider implements Provider {
     return [...this.#config.authorizedSenders]
   }
 
+  async listTenantDomains() {
+    const base = (this.#config.graphBaseUrl ?? 'https://graph.microsoft.com/v1.0').replace(
+      /\/$/,
+      '',
+    )
+    const endpoint = new URL(`${base}/domains`)
+    endpoint.searchParams.set('$select', 'id,isVerified,isDefault,isInitial')
+    const token = await this.#accessToken()
+    const domains = new Map<
+      string,
+      { name: string; verified: boolean; default: boolean; initial: boolean }
+    >()
+    const visited = new Set<string>()
+    let next: URL | null = endpoint
+    while (next) {
+      if (
+        next.origin !== endpoint.origin ||
+        next.pathname !== endpoint.pathname ||
+        next.username ||
+        next.password ||
+        visited.has(next.href)
+      ) {
+        throw new Error('Microsoft Graph returned an invalid domain pagination link.')
+      }
+      visited.add(next.href)
+      const response = await fetch(next, {
+        headers: { authorization: `Bearer ${token.accessToken}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(this.#config.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
+      })
+      if (response.status === 401) this.#invalidateToken(token.accessToken)
+      if (response.status === 403) return { status: 'permission_required' as const, domains: [] }
+      if (!response.ok) throw new Error(`Microsoft Graph returned HTTP ${response.status}.`)
+      const page = (await response.json()) as {
+        value: { id: string; isVerified: boolean; isDefault: boolean; isInitial: boolean }[]
+        '@odata.nextLink'?: string
+      }
+      for (const domain of page.value) {
+        const name = domain.id.toLowerCase()
+        domains.set(name, {
+          name,
+          verified: domain.isVerified === true,
+          default: domain.isDefault === true,
+          initial: domain.isInitial === true,
+        })
+      }
+      next = page['@odata.nextLink'] ? new URL(page['@odata.nextLink']) : null
+    }
+    return { status: 'ready' as const, domains: [...domains.values()] }
+  }
+
   async send(message: OutboundMessage): Promise<SendResult> {
     if (message.expiresAt && Date.parse(message.expiresAt) <= Date.now()) {
       throw new SendError(

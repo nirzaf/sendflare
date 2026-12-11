@@ -1025,6 +1025,27 @@ export const createApiClient = (scope: RequestScope) => {
 
     // --- domains -----------------------------------------------------------
     listDomains: (params: ListParams = {}) => get('/domains', list(Domain), params),
+    listMicrosoftTenantDomains: () =>
+      get(
+        '/domains/microsoft-tenant',
+        z.object({
+          status: z.enum([
+            'inactive',
+            'microsoft_account_required',
+            'permission_required',
+            'ready',
+            'unavailable',
+          ]),
+          domains: z.array(
+            z.object({
+              name: z.string(),
+              verified: z.boolean(),
+              default: z.boolean(),
+              initial: z.boolean(),
+            }),
+          ),
+        }),
+      ),
     getDomain: (id: string) => get(`/domains/${id}`, Domain),
     createDomain: (body: {
       name: string

@@ -26,7 +26,12 @@ import { num, shortDate } from '~/components/app/format.ts'
 import { Handoff } from '~/components/app/handoff.tsx'
 import { PageHeader } from '~/components/app/page.tsx'
 import { dmarcState } from '~/components/app/readiness.ts'
-import { useApi, useCanManageSending, useEnvironment } from '~/components/app/scope.tsx'
+import {
+  useApi,
+  useAppScope,
+  useCanManageSending,
+  useEnvironment,
+} from '~/components/app/scope.tsx'
 import { EmptyState, ErrorState, TableSkeleton } from '~/components/app/states.tsx'
 import { transportLabel } from '~/components/app/transports.ts'
 import type { DomainIdentityRecord, DomainRecord } from '~/lib/api-client.ts'
@@ -42,11 +47,19 @@ function Domains() {
   const canManage = useCanManageSending()
   const api = useApi()
   const environment = useEnvironment()
+  const { workspaceId, user } = useAppScope()
+  const tenant = useQuery({
+    queryKey: [environment, 'microsoft-tenant-domains', workspaceId, user?.id],
+    queryFn: () => api.listMicrosoftTenantDomains(),
+    staleTime: 60_000,
+    refetchOnMount: 'always',
+  })
   const [wizardOpen, setWizardOpen] = useState(false)
 
   const domains = useQuery({
     queryKey: qk.domains(environment),
     queryFn: () => api.listDomains({ limit: 100 }),
+    enabled: tenant.data?.status === 'inactive',
   })
 
   const columns: Column<DomainRecord>[] = [
@@ -100,6 +113,79 @@ function Domains() {
       cell: (row) => <span className="text-[13px] text-muted">{shortDate(row.created_at)}</span>,
     },
   ]
+
+  if (tenant.data?.status !== 'inactive') {
+    const status = tenant.data?.status
+    const rows = tenant.data?.domains ?? []
+    return (
+      <>
+        <PageHeader
+          eyebrow="Deliverability"
+          title="Sending domains"
+          description="Domains registered in your Microsoft 365 tenant appear here automatically. Microsoft 365 manages domain verification and mailbox eligibility."
+        />
+        {tenant.isPending ? (
+          <TableSkeleton rows={4} columns={3} />
+        ) : tenant.error ? (
+          <ErrorState
+            error={tenant.error}
+            subject="your Microsoft 365 domains"
+            onRetry={() => void tenant.refetch()}
+          />
+        ) : status === 'permission_required' ? (
+          <Callout variant="info" title="Microsoft Graph needs permission to read domains">
+            Grant admin consent for the Microsoft Graph application permission{' '}
+            <code>Domain.Read.All</code> on the sender app in Microsoft Entra, then reload this
+            page.
+          </Callout>
+        ) : status === 'microsoft_account_required' ? (
+          <Callout variant="info" title="Microsoft account required">
+            Sign in with a Microsoft account linked to this workspace and its Microsoft 365 tenant
+            to view its domains.
+          </Callout>
+        ) : status === 'unavailable' ? (
+          <ErrorState
+            error={new Error('Microsoft Graph could not load the tenant domains.')}
+            subject="your Microsoft 365 domains"
+            onRetry={() => void tenant.refetch()}
+          />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon={Globe}
+            title="No Microsoft 365 domains found"
+            description="Domains will appear here once they are registered in your tenant."
+            action={{ label: 'Refresh domains', onClick: () => void tenant.refetch() }}
+          />
+        ) : (
+          <DataTable
+            rows={rows}
+            rowId={(row) => row.name}
+            caption="Domains registered in Microsoft 365"
+            defaultSort={{ columnId: 'name', direction: 'asc' }}
+            columns={[
+              { id: 'name', header: 'Domain', sortBy: (row) => row.name, cell: (row) => row.name },
+              {
+                id: 'status',
+                header: 'Microsoft verification',
+                cell: (row) => (
+                  <Pill tone={row.verified ? 'positive' : 'outline'} size="sm">
+                    {row.verified ? 'Verified' : 'Unverified'}
+                  </Pill>
+                ),
+              },
+              {
+                id: 'type',
+                header: 'Tenant role',
+                cell: (row) =>
+                  [row.default && 'Default', row.initial && 'Initial'].filter(Boolean).join(', ') ||
+                  '—',
+              },
+            ]}
+          />
+        )}
+      </>
+    )
+  }
 
   return (
     <>

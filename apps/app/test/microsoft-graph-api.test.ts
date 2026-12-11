@@ -81,6 +81,49 @@ function sendBatch(job: SendJob, attempts = 1) {
 }
 
 describe('Microsoft Graph configuration and authorization', () => {
+  it('lists every page of Microsoft domains only for a matching tenant identity', async () => {
+    const tenant = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'
+    h.env.MS_DEFAULT_PROVIDER = 'microsoft_graph'
+    h.env.MS_GRAPH_TENANT_ID = tenant
+    h.env.MS_GRAPH_CLIENT_ID = '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05'
+    h.env.MS_GRAPH_CLIENT_SECRET = 'domain-list-secret'
+    h.env.MS_GRAPH_TENANT_MAILBOXES = '1'
+    const list = () => h.fetch('/v1/domains/microsoft-tenant', { cookie })
+    const upstream = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/token')) return Response.json({ access_token: 'domain-token' })
+      if (url.searchParams.has('$skiptoken')) {
+        return Response.json({ value: [{ id: 'pending.example', isVerified: false }] })
+      }
+      return Response.json({
+        value: [{ id: 'example.com', isVerified: true, isDefault: true }],
+        '@odata.nextLink': 'https://graph.microsoft.com/v1.0/domains?$skiptoken=page2',
+      })
+    })
+    vi.stubGlobal('fetch', upstream)
+    expect(await (await list()).json()).toEqual({
+      status: 'microsoft_account_required',
+      domains: [],
+    })
+    expect(upstream).not.toHaveBeenCalled()
+
+    await h.sql
+      .prepare(
+        `INSERT INTO external_identities (id, provider, tenant_id, object_id, user_id, created_at)
+         SELECT 'identity-test', 'microsoft', ?, 'object-test', user_id, created_at FROM sessions LIMIT 1`,
+      )
+      .bind(tenant)
+      .run()
+    expect(await (await list()).json()).toEqual({
+      status: 'ready',
+      domains: [
+        { name: 'example.com', verified: true, default: true, initial: false },
+        { name: 'pending.example', verified: false, default: false, initial: false },
+      ],
+    })
+    expect(await (await h.fetch('/v1/domains', { cookie })).json()).toMatchObject({ data: [] })
+  })
+
   it('uses the tenant mailbox policy for unregistered local domains and explicit live test senders', async () => {
     h.env.MS_DEFAULT_PROVIDER = 'microsoft_graph'
     h.env.MS_GRAPH_TENANT_ID = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'

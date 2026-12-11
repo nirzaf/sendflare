@@ -134,6 +134,7 @@ const answer = (method: string, path: string, query: Query): unknown => {
     }
 
     case 'domains': {
+      if (first === 'microsoft-tenant') return { status: 'inactive', domains: [] }
       if (!first) return list(demo.domains)
       const domain = demo.domains.find((d) => d.id === first) ?? demo.domains[0]
       return domain

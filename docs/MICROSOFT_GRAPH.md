@@ -133,6 +133,13 @@ overrides and installations with this setting off continue to use a mailbox
 allowlist. The production test form can select a sender and defaults to
 `info@quadrate.lk`.
 
+To list registered domains automatically in **Sending domains**, grant the sender
+app Microsoft Graph's `Domain.Read.All` application permission and admin consent.
+In tenant mailbox mode, the portal reads the live domain list for workspace
+members with a Microsoft identity linked to the same tenant. Microsoft 365 reports
+each domain's verification state. The portal does not create local domain
+records or verify mailbox eligibility from the domain list.
+
 Use **Test connection** to check Entra token acquisition. To verify Exchange sender
 authorization, select **Live**, enter an address you control, and confirm the sender and
 recipient in the **Send test email** dialog. For request-flow testing without provider
