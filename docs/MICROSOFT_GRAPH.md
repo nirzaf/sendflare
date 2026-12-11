@@ -124,8 +124,13 @@ closed rather than switching to another transport. See
 
 Studytomy Portal production uses the dedicated **Studytomy Portal Graph Sender**
 registration and binds `STUDYTOMY_PORTAL_GRAPH_CLIENT_SECRET` from Cloudflare
-Secrets Store as `MS_GRAPH_CLIENT_SECRET_STORE`. Its Exchange Application RBAC
-scope and its Studytomy Portal sender allowlist both limit sending to
+Secrets Store as `MS_GRAPH_CLIENT_SECRET_STORE`. Its Exchange Online
+`Application Mail.Send` role is organization-wide. In the default workspace,
+`MS_GRAPH_TENANT_MAILBOXES=1` lets Exchange resolve and authorize sender mailboxes
+across the tenant's domains, including domains absent from Studytomy Portal.
+Mailboxes still need to exist and be usable by Graph. Workspace credential
+overrides and installations with this setting off continue to use a mailbox
+allowlist. The production test form can select a sender and defaults to
 `info@quadrate.lk`.
 
 Use **Test connection** to check Entra token acquisition. To verify Exchange sender

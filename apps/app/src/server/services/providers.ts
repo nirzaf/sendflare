@@ -1,4 +1,4 @@
-import { doName } from '@mailysend/core'
+import { DEFAULT_WORKSPACE, doName } from '@mailysend/core'
 import type { Sql } from '@mailysend/platform'
 import {
   CloudflareProvider,
@@ -142,6 +142,11 @@ async function buildProvider(
 
     case 'microsoft_graph': {
       const allowEnvironment = options.allowEnvironment ?? true
+      const tenantMailboxes =
+        allowEnvironment &&
+        env.MS_MODE === 'single' &&
+        options.workspaceId === DEFAULT_WORKSPACE &&
+        env.MS_GRAPH_TENANT_MAILBOXES === '1'
       const tenantId =
         credentials.tenant_id ?? (allowEnvironment ? env.MS_GRAPH_TENANT_ID : undefined)
       const clientId =
@@ -149,7 +154,7 @@ async function buildProvider(
       const senders = splitMailboxes(
         config.authorized_senders ?? (allowEnvironment ? env.MS_GRAPH_SENDER_MAILBOXES : undefined),
       )
-      if (!tenantId || !clientId || senders.length === 0) return null
+      if (!tenantId || !clientId || (!tenantMailboxes && senders.length === 0)) return null
       const clientSecret =
         credentials.client_secret ??
         (allowEnvironment
@@ -167,6 +172,7 @@ async function buildProvider(
         clientId,
         clientSecret,
         authorizedSenders: senders,
+        tenantMailboxes,
         maxRecipientsPerMessage: positiveLimit(
           config.max_recipients_per_message ??
             (allowEnvironment ? env.MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE : undefined),

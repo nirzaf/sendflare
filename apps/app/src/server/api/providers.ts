@@ -258,6 +258,8 @@ providers.get('/', async (c) => {
     next_cursor: null,
     ...(ctx.actor.userId && ctx.actor.role === 'owner'
       ? {
+          graph_tenant_mailboxes:
+            graph instanceof MicrosoftGraphProvider && graph.usesTenantMailboxScope,
           graph_test_sender:
             graph instanceof MicrosoftGraphProvider ? (graph.authorizedSenders[0] ?? null) : null,
         }
@@ -493,18 +495,23 @@ providers.post('/:name/test-send', async (c) => {
         'Switch to the Live environment before sending an explicit Microsoft Graph test email.',
     })
   }
-  const body = z.object({ recipient: z.string().email().max(320) }).parse(await c.req.json())
+  const body = z
+    .object({
+      recipient: z.string().email().max(320),
+      sender: z.string().email().max(320).optional(),
+    })
+    .parse(await c.req.json())
   const provider = await buildProviderFor(ctx.sql, ctx.workspace.id, name, ctx.env)
-  if (!(provider instanceof MicrosoftGraphProvider) || provider.authorizedSenders.length === 0) {
+  if (!(provider instanceof MicrosoftGraphProvider)) {
     throw apiError('validation_error', {
       message:
         'Configure Microsoft Graph credentials and at least one authorized sender mailbox first.',
     })
   }
 
-  const from = parseAddress(provider.authorizedSenders[0] ?? '')
+  const from = parseAddress(body.sender ?? provider.authorizedSenders[0] ?? '')
   const to = parseAddress(body.recipient)
-  if (!from || !to) {
+  if (!from || !to || !provider.authorizeSender(from.address)) {
     throw apiError('validation_error', {
       message: 'The Graph test sender or recipient address is invalid.',
     })

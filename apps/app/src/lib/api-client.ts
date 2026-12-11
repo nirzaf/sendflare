@@ -1283,6 +1283,7 @@ export const createApiClient = (scope: RequestScope) => {
         '/providers',
         listResponse(ProviderConfig).extend({
           graph_test_sender: z.string().nullable().optional(),
+          graph_tenant_mailboxes: z.boolean().optional(),
           environment_fallback: z.array(ProviderName).default([]),
           /**
            * What a send would actually leave through with nothing enabled here.
@@ -1296,8 +1297,8 @@ export const createApiClient = (scope: RequestScope) => {
     saveProvider: (name: string, body: Record<string, unknown>) =>
       put(`/providers/${name}`, ProviderConfig, body),
     testProvider: (name: string) => post(`/providers/${name}/test`, ProviderTest, {}),
-    testProviderSend: (name: string, recipient: string) =>
-      post(`/providers/${name}/test-send`, ProviderSendTest, { recipient }),
+    testProviderSend: (name: string, recipient: string, sender?: string) =>
+      post(`/providers/${name}/test-send`, ProviderSendTest, { recipient, sender }),
     deleteProvider: (name: string) =>
       del(`/providers/${name}`, z.object({ object: z.string(), deleted: z.literal(true) })),
 

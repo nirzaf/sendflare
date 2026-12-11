@@ -81,6 +81,54 @@ function sendBatch(job: SendJob, attempts = 1) {
 }
 
 describe('Microsoft Graph configuration and authorization', () => {
+  it('uses the tenant mailbox policy for unregistered local domains and explicit live test senders', async () => {
+    h.env.MS_DEFAULT_PROVIDER = 'microsoft_graph'
+    h.env.MS_GRAPH_TENANT_ID = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'
+    h.env.MS_GRAPH_CLIENT_ID = '55ccebf1-ef8e-42d7-8d88-fdf933b2fe05'
+    h.env.MS_GRAPH_CLIENT_SECRET = 'graph-test-secret'
+    h.env.MS_GRAPH_SENDER_MAILBOXES = 'sender@acme.test'
+    h.env.MS_GRAPH_TENANT_MAILBOXES = '1'
+    const submitted: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/token')) return Response.json({ access_token: 'mock-graph-token' })
+        submitted.push(new URL(url).pathname)
+        return new Response(null, { status: 202 })
+      }),
+    )
+    const sender = 'operator@another-tenant-domain.test'
+    const sent = await h.fetch('/v1/providers/microsoft_graph/test-send', {
+      method: 'POST',
+      cookie,
+      headers: { origin: h.env.MS_PUBLIC_URL },
+      body: JSON.stringify({ sender, recipient: 'recipient@example.test' }),
+    })
+    expect(await sent.json()).toMatchObject({ status: 'accepted' })
+    expect(submitted).toEqual([`/v1.0/users/${encodeURIComponent(sender)}/sendMail`])
+
+    h.env.SEND_QUEUE = { send: async () => {}, sendBatch: async () => {} } as never
+    const queued = await h.fetch('/v1/mail/send', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        from: sender,
+        to: ['recipient@example.test'],
+        subject: 'Tenant mailbox',
+        text: 'Test',
+        immediate: false,
+      }),
+    })
+    expect(queued.status).toBe(200)
+    expect(
+      await h.sql
+        .prepare('SELECT domain_id FROM messages WHERE from_address = ?')
+        .bind(sender)
+        .first(),
+    ).toEqual({ domain_id: null })
+  })
+
   it('recognizes the deployment Secrets Store binding without exposing its value', async () => {
     h.env.MS_DEFAULT_PROVIDER = 'microsoft_graph'
     h.env.MS_GRAPH_TENANT_ID = 'e24e2faa-6de9-4fc9-91bc-2ddd8d89c719'

@@ -552,6 +552,7 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
               owner={owner}
               canTest={canTest}
               graphTestSender={configured.data?.graph_test_sender}
+              graphTenantMailboxes={configured.data?.graph_tenant_mailboxes}
               config={configured.data?.data.find((row) => row.provider === entry.provider) ?? null}
               onSaved={() => {
                 void queryClient.invalidateQueries({ queryKey: qk.providers() })
@@ -628,6 +629,7 @@ function TransportCard({
   owner,
   canTest,
   graphTestSender,
+  graphTenantMailboxes,
 }: {
   entry: ProviderCatalogRecord
   config: ProviderConfigRecord | null
@@ -637,6 +639,7 @@ function TransportCard({
   owner: boolean
   canTest: boolean
   graphTestSender?: string | null
+  graphTenantMailboxes?: boolean
 }) {
   const api = useApi()
   const environment = useEnvironment()
@@ -648,6 +651,11 @@ function TransportCard({
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ProviderTestRecord | null>(null)
   const [testRecipient, setTestRecipient] = useState('')
+  const [testSender, setTestSender] = useState('')
+  const selectedTestSender = graphTenantMailboxes
+    ? testSender.trim() || graphTestSender
+    : graphTestSender
+  const validTestSender = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(selectedTestSender ?? '')
   const [sendTestResult, setSendTestResult] = useState<ProviderSendTestRecord | null>(null)
   const fieldId = useId()
 
@@ -701,7 +709,8 @@ function TransportCard({
   })
 
   const sendTest = useMutation({
-    mutationFn: () => api.testProviderSend(entry.provider, testRecipient.trim()),
+    mutationFn: () =>
+      api.testProviderSend(entry.provider, testRecipient.trim(), selectedTestSender ?? undefined),
     onSuccess: (response) => {
       setSendTestResult(response)
       setConfirmSend(false)
@@ -756,7 +765,9 @@ function TransportCard({
                   : 'Workspace credentials incomplete or unreadable'
                 : 'Workspace transport disabled'
               : entry.available_from_environment
-                ? 'Uses deployment credentials'
+                ? graphTenantMailboxes
+                  ? 'Uses deployment credentials for tenant mailboxes'
+                  : 'Uses deployment credentials'
                 : 'Microsoft Graph is not configured'}
           </p>
           <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm text-muted">
@@ -899,6 +910,18 @@ function TransportCard({
             means accepted, not delivered.
           </p>
           <div className="flex flex-wrap items-end gap-2">
+            {graphTenantMailboxes ? (
+              <Field label="Test sender" htmlFor={`${fieldId}-test-sender`}>
+                <Input
+                  id={`${fieldId}-test-sender`}
+                  type="email"
+                  autoComplete="off"
+                  value={testSender}
+                  onChange={(event) => setTestSender(event.target.value)}
+                  placeholder={graphTestSender ?? 'sender@example.com'}
+                />
+              </Field>
+            ) : null}
             <Field label="Test recipient" htmlFor={`${fieldId}-test-recipient`}>
               <Input
                 id={`${fieldId}-test-recipient`}
@@ -914,7 +937,7 @@ function TransportCard({
               size="sm"
               disabled={
                 environment !== 'live' ||
-                !graphTestSender ||
+                !validTestSender ||
                 !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient.trim()) ||
                 sendTest.isPending
               }
@@ -950,11 +973,11 @@ function TransportCard({
         open={confirmSend}
         onOpenChange={setConfirmSend}
         title="Send a Live test email?"
-        description={`From ${graphTestSender ?? ''} to ${testRecipient.trim()}. This sends a real message.`}
+        description={`From ${selectedTestSender ?? ''} to ${testRecipient.trim()}. This sends a real message.`}
         confirmLabel="Send Live test"
         pending={sendTest.isPending}
         onConfirm={() => {
-          if (owner && environment === 'live' && graphTestSender) sendTest.mutate()
+          if (owner && environment === 'live' && validTestSender) sendTest.mutate()
         }}
       />
       <ConfirmDialog

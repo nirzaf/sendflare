@@ -21,7 +21,7 @@ export interface Envelope {
   request: SendEmailRequest
   /** Resolved at accept time so the consumer never re-reads domain config. */
   domain: {
-    id: string
+    id: string | null
     name: string
     dkim_selector: string
     dkim_private_key: string | null

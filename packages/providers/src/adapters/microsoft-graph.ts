@@ -45,6 +45,7 @@ export interface MicrosoftGraphProviderConfig {
   clientId: string
   clientSecret: string
   authorizedSenders: string[]
+  tenantMailboxes?: boolean
   maxRecipientsPerMessage?: number
   maxMessagesPerMinute?: number
   maxRecipientsPerDay?: number
@@ -163,7 +164,14 @@ export class MicrosoftGraphProvider implements Provider {
   }
 
   authorizeSender(address: string): boolean {
-    return this.#config.authorizedSenders.includes(normalizeMailbox(address))
+    const mailbox = normalizeMailbox(address)
+    return this.usesTenantMailboxScope
+      ? /^[^\s@]+@[^\s@]+$/.test(mailbox)
+      : this.#config.authorizedSenders.includes(mailbox)
+  }
+
+  get usesTenantMailboxScope(): boolean {
+    return this.#config.tenantMailboxes === true
   }
 
   get authorizedSenders(): readonly string[] {
@@ -297,7 +305,7 @@ export class MicrosoftGraphProvider implements Provider {
   }
 
   async verify(): Promise<{ status: 'ok' | 'unknown' | 'failed'; detail?: string }> {
-    if (this.#config.authorizedSenders.length === 0) {
+    if (!this.usesTenantMailboxScope && this.#config.authorizedSenders.length === 0) {
       return { status: 'failed', detail: 'Add at least one authorized sender mailbox first.' }
     }
     try {

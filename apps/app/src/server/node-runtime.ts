@@ -83,6 +83,9 @@ const env: Env = {
   ...(process.env.MS_GRAPH_CLIENT_SECRET
     ? { MS_GRAPH_CLIENT_SECRET: process.env.MS_GRAPH_CLIENT_SECRET }
     : {}),
+  ...(process.env.MS_GRAPH_TENANT_MAILBOXES
+    ? { MS_GRAPH_TENANT_MAILBOXES: process.env.MS_GRAPH_TENANT_MAILBOXES }
+    : {}),
   ...(process.env.MS_GRAPH_SENDER_MAILBOXES
     ? { MS_GRAPH_SENDER_MAILBOXES: process.env.MS_GRAPH_SENDER_MAILBOXES }
     : {}),

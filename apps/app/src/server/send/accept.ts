@@ -1,5 +1,6 @@
 import { apiError, type SendEmailRequest } from '@mailysend/contracts'
 import {
+  DEFAULT_WORKSPACE,
   kvKey,
   MAX_SCHEDULE_MS,
   newId,
@@ -10,6 +11,7 @@ import {
   r2Key,
   rootDomain,
 } from '@mailysend/core'
+import { MicrosoftGraphProvider } from '@mailysend/providers'
 import type { Ctx } from '../context.ts'
 import { normalizeSubject, snippetOf, writeMailMessage } from '../services/mail.ts'
 import { buildRouter } from '../services/providers.ts'
@@ -37,7 +39,7 @@ export interface AcceptResult {
 }
 
 interface DomainRow {
-  id: string
+  id: string | null
   name: string
   status: string
   dkim_selector: string
@@ -79,6 +81,28 @@ async function resolveDomain(
     if (row) await ctx.cache.put(cacheKey, JSON.stringify(row), { expirationTtl: 300 })
   }
 
+  if (
+    !row &&
+    ctx.env.MS_MODE === 'single' &&
+    ctx.workspace.id === DEFAULT_WORKSPACE &&
+    ctx.env.MS_GRAPH_TENANT_MAILBOXES === '1' &&
+    (requestedProvider ?? ctx.env.MS_DEFAULT_PROVIDER) === 'microsoft_graph'
+  ) {
+    // Exchange identifies and authorizes the mailbox. Never fall back to a transport
+    // that treats an unregistered domain as a local sending identity.
+    return {
+      id: null,
+      name: domain,
+      status: 'external',
+      dkim_selector: '',
+      dkim_private_key: null,
+      custom_return_path: '',
+      open_tracking: 0,
+      click_tracking: 0,
+      unsubscribe_headers: 0,
+      provider: 'microsoft_graph',
+    }
+  }
   if (!row) {
     throw apiError('invalid_from_address', {
       message: `The domain \`${domain}\` is not registered in this workspace. Add it under Domains, or send from a verified domain.`,
@@ -265,6 +289,12 @@ export async function acceptEmail(
     }
     const selected = router.select(emailId, pinned ? { pin: pinned } : {})
     if (
+      domain.id === null &&
+      !(selected instanceof MicrosoftGraphProvider && selected.usesTenantMailboxScope)
+    ) {
+      throw apiError('invalid_from_address', { param: 'from' })
+    }
+    if (
       (pinned === 'microsoft_graph' ||
         (!pinned && ctx.env.MS_DEFAULT_PROVIDER === 'microsoft_graph')) &&
       !selected
@@ -304,7 +334,9 @@ export async function acceptEmail(
       name: domain.name,
       dkim_selector: domain.dkim_selector,
       dkim_private_key: domain.dkim_private_key,
-      return_path: `${domain.custom_return_path}.${domain.name}`,
+      return_path: domain.custom_return_path
+        ? `${domain.custom_return_path}.${domain.name}`
+        : domain.name,
       open_tracking: Boolean(domain.open_tracking) && request.tracking?.opens !== false,
       click_tracking: Boolean(domain.click_tracking) && request.tracking?.clicks !== false,
       unsubscribe_headers: Boolean(domain.unsubscribe_headers),
