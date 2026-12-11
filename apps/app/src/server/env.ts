@@ -66,6 +66,8 @@ export interface Env {
   MS_OIDC_ISSUER?: string
   MS_OIDC_CLIENT_ID?: string
   MS_OIDC_CLIENT_SECRET?: string
+  /** Optional Cloudflare Secrets Store binding for the OIDC client secret. */
+  MS_OIDC_CLIENT_SECRET_STORE?: { get(): Promise<string> }
   /** Comma-separated. Empty means any address the provider will vouch for. */
   MS_OIDC_ALLOWED_DOMAINS?: string
   /** `true` enrols an unknown address on first sign-in; requires an allowlist. */

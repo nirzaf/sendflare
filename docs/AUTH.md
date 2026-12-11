@@ -71,6 +71,10 @@ registration must agree. Store the client secret as a Wrangler secret or in the 
 process environment. To rotate it, create a replacement in Entra, update the deployment,
 test a linked account's sign-in, and then retire the previous secret.
 
+Studytomy Portal production uses Cloudflare Secrets Store. The production build binds
+`STUDYTOMY_PORTAL_OIDC_CLIENT_SECRET` as `MS_OIDC_CLIENT_SECRET_STORE`. Update that
+Secrets Store entry when rotating the Entra credential.
+
 1. Claim the instance at `/setup` using its normal claim and passkey flow.
 2. Sign in with your existing local method, then open **Settings → Access** within ten
    minutes and choose **Link Microsoft account**. Select your work or school account in

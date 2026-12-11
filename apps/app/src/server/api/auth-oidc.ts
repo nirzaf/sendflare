@@ -78,7 +78,7 @@ const microsoftFetch = (endpoint: string, init?: RequestInit) =>
 export interface OidcConfig {
   issuer: string
   clientId: string
-  clientSecret: string
+  clientSecret: string | { get(): Promise<string> }
   allowedDomains: string[]
   autoProvision: boolean
   label: string
@@ -88,7 +88,8 @@ export interface OidcConfig {
 /** Null when the instance has not configured it, which is what hides the button. */
 export function oidcConfig(): OidcConfig | null {
   const env = getEnv()
-  if (!env.MS_OIDC_ISSUER || !env.MS_OIDC_CLIENT_ID || !env.MS_OIDC_CLIENT_SECRET) return null
+  const clientSecret = env.MS_OIDC_CLIENT_SECRET_STORE ?? env.MS_OIDC_CLIENT_SECRET
+  if (!env.MS_OIDC_ISSUER || !env.MS_OIDC_CLIENT_ID || !clientSecret) return null
   const issuer = env.MS_OIDC_ISSUER.trim().replace(/\/$/, '')
   const microsoft = isMicrosoftAuthority(issuer)
   const tenantId = microsoft
@@ -100,13 +101,13 @@ export function oidcConfig(): OidcConfig | null {
       !UUID.test(tenantId) ||
       tenantId === CONSUMER_TENANT ||
       !UUID.test(env.MS_OIDC_CLIENT_ID.trim()) ||
-      !env.MS_OIDC_CLIENT_SECRET.trim())
+      (typeof clientSecret === 'string' && !clientSecret.trim()))
   )
     return null
   return {
     issuer: tenantId ? `${MICROSOFT_ORIGIN}/${tenantId}/v2.0` : issuer,
     clientId: tenantId ? env.MS_OIDC_CLIENT_ID.trim().toLowerCase() : env.MS_OIDC_CLIENT_ID,
-    clientSecret: env.MS_OIDC_CLIENT_SECRET,
+    clientSecret,
     allowedDomains: (env.MS_OIDC_ALLOWED_DOMAINS ?? '')
       .split(',')
       .map((value) => value.trim().toLowerCase())
@@ -115,6 +116,17 @@ export function oidcConfig(): OidcConfig | null {
     label: tenantId ? 'Microsoft' : (env.MS_OIDC_LABEL ?? 'single sign-on'),
     ...(tenantId ? { tenantId } : {}),
   }
+}
+
+async function readClientSecret(config: OidcConfig): Promise<string> {
+  try {
+    const source = config.clientSecret
+    const secret = typeof source === 'string' ? source : await source.get()
+    if (secret?.trim()) return secret
+  } catch {
+    // Authentication errors should not expose Secrets Store details.
+  }
+  throw apiError('not_implemented', { message: 'The single sign-on credential is unavailable.' })
 }
 
 interface Discovery {
@@ -441,7 +453,7 @@ async function finishMicrosoft(request: Request, config: OidcConfig & { tenantId
         code_verifier: flow.verifier,
         redirect_uri: `${publicUrl}/v1/auth/oidc/callback`,
         client_id: config.clientId,
-        client_secret: config.clientSecret,
+        client_secret: await readClientSecret(config),
       }),
     })
     if (!response.ok) return failure('unavailable')
@@ -525,7 +537,7 @@ oidc.get('/callback', async (c) => {
     code,
     redirect_uri: `${env.MS_PUBLIC_URL}/v1/auth/oidc/callback`,
     client_id: config.clientId,
-    client_secret: config.clientSecret,
+    client_secret: await readClientSecret(config),
     code_verifier: flow.verifier,
   })
   const tokenResponse = await fetch(document.token_endpoint, {

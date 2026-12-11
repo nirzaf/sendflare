@@ -25,7 +25,17 @@ config.vars = {
   MS_PUBLIC_URL: `https://${hostname}`,
   MS_DEFAULT_PROVIDER: 'microsoft_graph',
   MS_REQUIRE_CLAIM_CODE: '1',
+  MS_OIDC_ISSUER: 'https://login.microsoftonline.com/53b078b5-0f9c-4535-aca0-ab264c7a2a62/v2.0',
+  MS_OIDC_CLIENT_ID: '5fd3967f-aadf-41f4-9876-e4d137fccc88',
 }
+config.secrets_store_secrets = [
+  ...(config.secrets_store_secrets ?? []),
+  {
+    binding: 'MS_OIDC_CLIENT_SECRET_STORE',
+    store_id: '3b2ae50054ad4d84bf717e3b84844b14',
+    secret_name: 'STUDYTOMY_PORTAL_OIDC_CLIENT_SECRET',
+  },
+]
 config.assets.run_worker_first = [...new Set(['/', ...config.assets.run_worker_first])]
 
 // Reuse the resources already bound to the live Worker.
