@@ -144,12 +144,13 @@ function Microsoft365Page() {
             {!setup.configured ? (
               <Callout variant="info" title="Set up the Microsoft sign-in app">
                 <p className="mb-2">
-                  Register a single-tenant web app in Microsoft Entra and add this redirect URI:
+                  Add this Web redirect URI to the single-tenant Microsoft Entra app:
                 </p>
                 <CopyValue value={setup.redirect_uri} label="redirect URI" truncate={false} />
                 <p className="mt-2">
-                  Ask your deployment operator to add the Entra tenant ID, client ID, and client
-                  secret. Enable the directory role claim and the delegated User.Read permission.
+                  Enable directory role claims and delegated User.Read in Entra. Ask your deployment
+                  operator to configure a dedicated connection app or enable the fallback to the
+                  dashboard sign-in app.
                 </p>
               </Callout>
             ) : null}

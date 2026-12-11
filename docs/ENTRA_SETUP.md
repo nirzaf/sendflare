@@ -13,8 +13,10 @@ the Microsoft public cloud and a single-workspace deployment.
 | Studytomy Portal Graph Sender | Send through Graph and list tenant domains | Exchange Online `Application Mail.Send` and Graph application `Domain.Read.All` for automatic domain discovery |
 | Studytomy Portal Microsoft 365 Connection (optional) | Verify a workspace administrator and record their claims and delegated scopes | OIDC plus Graph delegated `User.Read` |
 
-Keep the registrations and credentials separate. The optional administrator
-connection does not control dashboard access, mail delivery, or the domains list.
+Keep the Graph sender registration and credential separate. The optional
+administrator connection can use a dedicated registration or reuse the dashboard
+app as described below. It does not control dashboard access, mail delivery,
+or the domains list.
 
 ## 1. Sign in to the intended tenant
 
@@ -270,7 +272,15 @@ secrets `MS_OIDC_CLIENT_SECRET` and `MS_GRAPH_CLIENT_SECRET`.
 
 ## Optional Microsoft 365 administrator connection
 
-Repeat the dashboard CLI registration step with a separate display name and
+The portal uses the dedicated registration when the three
+`MS_M365_CONNECT_*` credentials are configured. To reuse the dashboard sign-in
+app as a fallback, leave the three dedicated credentials unset and set
+`MS_M365_CONNECT_USE_OIDC=1`. Add `$PORTAL_ORIGIN/v1/microsoft-365/callback`
+to the dashboard app's Web redirect list alongside its existing callback.
+Configure delegated `User.Read` on the dashboard app using its client ID in the
+commands below. This connection flow requests that scope during consent.
+
+For a dedicated app, repeat the dashboard CLI registration step with a separate display name and
 `$PORTAL_ORIGIN/v1/microsoft-365/callback`. Apply the same `DirectoryRole`
 manifest setting. Resolve and configure the Graph delegated scope using the
 registration's own client ID.

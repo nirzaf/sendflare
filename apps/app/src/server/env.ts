@@ -32,6 +32,7 @@ export interface Env {
   MS_GRAPH_MAX_RECIPIENTS_PER_DAY?: string
   MS_GRAPH_MAX_CONCURRENT_REQUESTS?: string
   /** Separate Microsoft Entra registration for the workspace connection flow. */
+  MS_M365_CONNECT_USE_OIDC?: string
   MS_M365_CONNECT_TENANT_ID?: string
   MS_M365_CONNECT_CLIENT_ID?: string
   MS_M365_CONNECT_CLIENT_SECRET?: string

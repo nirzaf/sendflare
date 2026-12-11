@@ -8,8 +8,10 @@ import {
   discover,
   FLOW_TTL_MS,
   type FlowState,
+  oidcConfig,
   openFlow,
   randomToken,
+  readClientSecret,
   sealFlow,
   verifyIdToken,
 } from './auth-oidc.ts'
@@ -43,9 +45,19 @@ interface ConnectFlow extends FlowState {
 }
 
 function configFor(ctx: Ctx) {
-  const tenantId = uuid.safeParse(ctx.env.MS_M365_CONNECT_TENANT_ID?.trim().toLowerCase())
-  const clientId = uuid.safeParse(ctx.env.MS_M365_CONNECT_CLIENT_ID?.trim().toLowerCase())
-  const clientSecret = ctx.env.MS_M365_CONNECT_CLIENT_SECRET
+  const {
+    MS_M365_CONNECT_TENANT_ID: dedicatedTenant,
+    MS_M365_CONNECT_CLIENT_ID: dedicatedClient,
+    MS_M365_CONNECT_CLIENT_SECRET: clientSecret,
+    MS_M365_CONNECT_USE_OIDC,
+  } = ctx.env
+  if ([dedicatedTenant, dedicatedClient, clientSecret].every((value) => value === undefined)) {
+    const oidc = MS_M365_CONNECT_USE_OIDC === '1' ? oidcConfig() : null
+    if (!oidc?.tenantId) return null
+    return { ...oidc, tenantId: oidc.tenantId, authority: `${MICROSOFT}/${oidc.tenantId}` }
+  }
+  const tenantId = uuid.safeParse(dedicatedTenant?.trim().toLowerCase())
+  const clientId = uuid.safeParse(dedicatedClient?.trim().toLowerCase())
   if (!tenantId.success || !clientId.success || !clientSecret?.trim()) return null
   const authority = `${MICROSOFT}/${tenantId.data}`
   return {
@@ -255,10 +267,10 @@ async function verifyConnection(
 ) {
   const response = await fetch(`${config.authority}/oauth2/v2.0/token`, {
     method: 'POST',
-    redirect: 'error',
+    redirect: 'manual',
     body: new URLSearchParams({
       client_id: config.clientId,
-      client_secret: config.clientSecret,
+      client_secret: await readClientSecret(config),
       code,
       code_verifier: flow.verifier,
       grant_type: 'authorization_code',
@@ -306,7 +318,7 @@ async function verifyConnection(
   if (!granted.some((scope) => scope.toLowerCase() === 'user.read')) return null
   const me = await fetch(`${GRAPH}/v1.0/me?$select=id,displayName,userPrincipalName`, {
     headers: { authorization: `Bearer ${tokens.access_token}` },
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   })
   if (!me.ok) return null

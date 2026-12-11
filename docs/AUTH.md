@@ -93,9 +93,10 @@ Microsoft sign-in requests `openid`, `profile`, and `email`. The server matches 
 verified tenant and object IDs to the existing local member. A changed email or directory
 role does not change that member's identity or workspace role. [Microsoft ID token claims](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference)
 
-Use separate registrations for the Microsoft 365 administrator snapshot (`MS_M365_CONNECT_*`,
-delegated `User.Read`) and sending through Graph (`MS_GRAPH_*`, application credentials scoped
-to sender mailboxes). [Microsoft Graph configuration](MICROSOFT_GRAPH.md)
+Use a separate registration for sending through Graph (`MS_GRAPH_*`). For the
+Microsoft 365 administrator snapshot, configure a dedicated application or enable
+the single-tenant dashboard app fallback with its own callback and delegated
+`User.Read`. [Entra runbook](ENTRA_SETUP.md#optional-microsoft-365-administrator-connection)
 
 ### Generic identity providers
 

@@ -199,8 +199,12 @@ disabled. Register the Web redirect URI `/v1/auth/oidc/callback` on your exact p
 origin. Claim the instance first, then link the Microsoft account from **Settings → Access**
 using a recent sign-in. [Microsoft sign-in setup](AUTH.md#microsoft-work-or-school-accounts)
 
-The administrator snapshot uses `MS_M365_CONNECT_*`. Graph email delivery uses
-the transport settings or `MS_GRAPH_*`. Keep these three Entra registrations separate.
+The administrator snapshot prefers a dedicated `MS_M365_CONNECT_*` app. If those
+three credentials are unset, set `MS_M365_CONNECT_USE_OIDC=1` to reuse the
+single-tenant Microsoft dashboard app, including its Secrets Store binding.
+Register both Web callbacks and configure delegated `User.Read` on the shared
+app. Graph email delivery uses separate app credentials via the transport
+settings or `MS_GRAPH_*`. [Entra runbook](ENTRA_SETUP.md)
 
 | Variable | Meaning |
 |---|---|

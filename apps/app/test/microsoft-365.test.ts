@@ -121,6 +121,39 @@ const finish = (
   })
 
 describe('Microsoft 365 workspace connection', () => {
+  it('uses the single-tenant dashboard app and Secrets Store for the opted-in fallback', async () => {
+    const getSecret = vi.fn(async () => 'fallback-secret')
+    delete h.env.MS_M365_CONNECT_TENANT_ID
+    delete h.env.MS_M365_CONNECT_CLIENT_ID
+    delete h.env.MS_M365_CONNECT_CLIENT_SECRET
+    h.env.MS_OIDC_ISSUER = issuer
+    h.env.MS_OIDC_CLIENT_ID = client
+    h.env.MS_OIDC_CLIENT_SECRET_STORE = { get: getSecret }
+
+    expect(await (await h.fetch(base, { cookie })).json()).toMatchObject({ configured: false })
+    h.env.MS_M365_CONNECT_USE_OIDC = '1'
+    const { url, flowCookie } = await begin()
+    expect(url.searchParams.get('client_id')).toBe(client)
+    expect(url.searchParams.get('redirect_uri')).toBe(`${origin}${base}/callback`)
+    expect(getSecret).not.toHaveBeenCalled()
+    const { fetchMock } = await microsoft(url)
+    expect((await finish(url, flowCookie)).headers.get('location')).toContain(
+      'connection=connected',
+    )
+    expect(getSecret).toHaveBeenCalledOnce()
+    const tokenBody = fetchMock.mock.calls[0]?.[1]?.body
+    expect((tokenBody as URLSearchParams).get('client_secret')).toBe('fallback-secret')
+  })
+
+  it('refuses fallback if a dedicated app was partially configured', async () => {
+    h.env.MS_M365_CONNECT_USE_OIDC = '1'
+    h.env.MS_OIDC_ISSUER = issuer
+    h.env.MS_OIDC_CLIENT_ID = client
+    h.env.MS_OIDC_CLIENT_SECRET = 'fallback-secret'
+    delete h.env.MS_M365_CONNECT_CLIENT_SECRET
+    expect(await (await h.fetch(base, { cookie })).json()).toMatchObject({ configured: false })
+  })
+
   it('requires an owner session and rejects a cross-origin start', async () => {
     expect((await h.fetch(base)).status).toBe(401)
     const wrongOrigin = await h.fetch(`${base}/connect`, {

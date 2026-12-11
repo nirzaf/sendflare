@@ -120,7 +120,7 @@ export function oidcConfig(): OidcConfig | null {
   }
 }
 
-async function readClientSecret(config: OidcConfig): Promise<string> {
+export async function readClientSecret(config: Pick<OidcConfig, 'clientSecret'>): Promise<string> {
   try {
     const source = config.clientSecret
     const secret = typeof source === 'string' ? source : await source.get()
