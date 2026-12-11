@@ -1,18 +1,19 @@
 <div align="center">
 
-<img src=".github/media/home.png" alt="MailySend — Resend, on your Cloudflare" width="900">
+<img src=".github/media/home.png" alt="Dashboard from the upstream MailySend project" width="900">
 
-# MailySend
+# Studytomy Portal
 
 ### **Resend, on _your_ Cloudflare.**
 
 The complete email platform — transactional sending, marketing broadcasts, automations,
 inbound mail with threading and deliverability analytics — running entirely on Cloudflare
 Workers, **in your own account**. Drop-in compatible with the Resend API. MIT licensed.
-Also runs on a plain Node server with no Cloudflare account at all.
+Also runs on a Node server. This repository is the Studytomy fork of MailySend.
 
-[**Live demo → mailysend.com**](https://mailysend.com) &nbsp;·&nbsp;
-[Docs](https://mailysend.com/docs) &nbsp;·&nbsp;
+[**Studytomy Portal**](https://mail-api.quadrate.lk) &nbsp;·&nbsp;
+[Upstream project](https://github.com/GagnDeep/mailysend) &nbsp;·&nbsp;
+[Upstream docs](https://mailysend.com/docs) &nbsp;·&nbsp;
 [Dashboard tour](https://mailysend.com/dashboard-tour) &nbsp;·&nbsp;
 [Honest comparisons](https://mailysend.com/compare) &nbsp;·&nbsp;
 [Cost](https://mailysend.com/pricing)
@@ -24,6 +25,15 @@ Also runs on a plain Node server with no Cloudflare account at all.
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
 
 </div>
+
+---
+
+## Changes in this fork
+
+- **Microsoft Graph sending.** Microsoft 365 tenants can use Exchange Online as a sending transport. Administrators authorize the sending application for the appropriate mailboxes through Exchange Online Application RBAC. Graph's `202 Accepted` response is recorded as provider acceptance. [Microsoft Graph setup](docs/MICROSOFT_GRAPH.md)
+- **Microsoft 365 workspace connection.** Workspace owners can verify an Entra administrator and review the tenant, directory roles, and delegated scopes returned at sign-in. Enabling the page requires a separate Entra registration. [Administrator sign-in setup](docs/MICROSOFT_GRAPH.md#connect-a-microsoft-365-administrator-to-a-workspace)
+- **Bun toolchain and production builds.** The fork uses Bun for dependency management and scripts. Both the Cloudflare Worker and Node builds prerender public pages without initializing application storage. Node startup preserves queued mail when recovering an interrupted initial migration.
+- **Production CI/CD.** Pushes to `main` trigger Cloudflare Workers Builds to verify, build, and deploy the existing Worker at `mail-api.quadrate.lk`. The pipeline checks `/v1/health` after deployment. GitHub Actions also offers a manual redeploy from `main`. [CI workflow](.github/workflows/ci.yml)
 
 ---
 
@@ -216,7 +226,7 @@ in the product ends in "contact support".
 
 ## Get running
 
-### Path 1 — Cloudflare Workers (one click)
+### Path 1 — Cloudflare Workers (upstream one-click deploy)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
 
@@ -316,7 +326,7 @@ The guides, once it is up:
 
 | | |
 |---|---|
-| [docs/SENDING.md](docs/SENDING.md) | Choosing a transport, and a real walkthrough for each of the four |
+| [docs/SENDING.md](docs/SENDING.md) | Choosing and configuring a sending transport |
 | [docs/RECEIVING.md](docs/RECEIVING.md) | Email Routing, the catch-all toggle, mailboxes, the MX preflight, and what `matched_by` means |
 | [docs/MAIL.md](docs/MAIL.md) | The inbox, test mode, and the keyboard |
 | [docs/AUTH.md](docs/AUTH.md) | Every door in, OIDC included |
@@ -326,7 +336,7 @@ The guides, once it is up:
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Environment variables and bindings |
 
 <details>
-<summary><b>Production: PM2 + nginx</b> (this is how the live demo runs)</summary>
+<summary><b>Production on Node with PM2 and nginx</b> (used by the upstream demo)</summary>
 
 ```bash
 bun run build:node
@@ -648,10 +658,10 @@ deployment send on its very first request.
 ## Development
 
 ```bash
-bun install
+bun install --frozen-lockfile
 bun run dev            # vite dev on :8917
 bun run verify         # lint, typecheck and the suite — the same thing CI runs
-bun run test           # 1,539 tests, ~19s
+bun run test           # run the test suite
 bun run --filter @mailysend/app preview   # wrangler dev, on Miniflare
 ```
 
@@ -682,5 +692,5 @@ hosted service.
 
 <div align="center">
 <br>
-<a href="https://mailysend.com"><b>mailysend.com</b></a> — the live deployment, running this repository.
+<a href="https://mail-api.quadrate.lk"><b>Studytomy Portal</b></a> · <a href="https://mailysend.com">Upstream MailySend demo</a>
 </div>
