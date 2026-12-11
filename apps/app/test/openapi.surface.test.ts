@@ -75,6 +75,8 @@ const INTERNAL = [
   '/workspace/',
   // The dashboard's workspace-owner connection flow and Entra callback.
   '/microsoft-365',
+  // Dashboard-only tenant inventory requires a linked Microsoft session.
+  '/domains/microsoft-tenant',
   // The confirmation queue the MCP server writes to and a human answers.
   '/mcp/',
   // Signed, expiring download links handed out by the endpoints that create an
