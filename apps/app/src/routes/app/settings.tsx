@@ -485,7 +485,7 @@ function ProviderPanel({ settings }: { settings: WorkspaceSettingsRecord }) {
   const graphFirst =
     defaultProvider === 'microsoft_graph' ||
     configured.data?.data.some((row) => row.provider === 'microsoft_graph')
-  const entries = catalog.data?.data ?? []
+  const entries = catalog.data?.data.filter((entry) => entry.provider !== 'ses') ?? []
   const ordered = graphFirst
     ? [...entries].sort(
         (a, b) =>
