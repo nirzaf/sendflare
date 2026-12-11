@@ -13,6 +13,7 @@
     "build": "bun run build:cf",
     "build:node": "bun run --sequential --filter './packages/**' build && bun run --filter @mailysend/app build:node",
     "build:cf": "bun run --sequential --filter './packages/**' build && bun run --filter @mailysend/app build:cf && node scripts/emit-root-wrangler.mjs && node scripts/ensure-resources.mjs",
+    "build:cf:production": "env -u WORKERS_CI -u WRANGLER_CI_OVERRIDE_NAME sh -c 'bun run build:cf && node scripts/configure-production-worker.mjs && bunx --no-install wrangler deploy --dry-run --config apps/app/.output-cf/server/wrangler.production.json'",
     "start": "bun run --filter @mailysend/app start",
     "fonts": "bun run tsx scripts/fetch-fonts.ts",
     "dev": "bun run --filter @mailysend/app dev",

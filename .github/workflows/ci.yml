@@ -76,10 +76,7 @@ jobs:
           MS_PRODUCTION_D1_ID: ${{ vars.MS_PRODUCTION_D1_ID }}
           MS_PRODUCTION_CACHE_KV_ID: ${{ vars.MS_PRODUCTION_CACHE_KV_ID }}
           MS_PRODUCTION_SUPPRESSIONS_KV_ID: ${{ vars.MS_PRODUCTION_SUPPRESSIONS_KV_ID }}
-        run: |
-          bun run build:cf
-          node scripts/configure-production-worker.mjs
-          bunx --no-install wrangler deploy --dry-run --config apps/app/.output-cf/server/wrangler.production.json
+        run: bun run build:cf:production
 
       - name: Deploy the current main commit to Cloudflare
         env:
