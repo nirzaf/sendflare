@@ -29,6 +29,8 @@ to create an owner passkey. For a built Node server with SQLite, run
 
 ## Microsoft configuration
 
+[Microsoft Entra setup runbook](docs/ENTRA_SETUP.md) covers terminal and browser setup.
+
 1. Set `MS_PUBLIC_URL` to the deployment’s HTTPS origin. For dashboard sign-in,
    register a single-tenant Entra **Web** application with
    `<origin>/v1/auth/oidc/callback` and configure `MS_OIDC_*`. The hosted deployment
