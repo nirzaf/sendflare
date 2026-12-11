@@ -184,7 +184,6 @@ export class MicrosoftGraphProvider implements Provider {
       '',
     )
     const endpoint = new URL(`${base}/domains`)
-    endpoint.searchParams.set('$select', 'id,isVerified,isDefault,isInitial')
     const token = await this.#accessToken()
     const domains = new Map<
       string,
@@ -203,8 +202,8 @@ export class MicrosoftGraphProvider implements Provider {
         throw new Error('Microsoft Graph returned an invalid domain pagination link.')
       }
       visited.add(next.href)
-      const response = await fetch(next, {
-        headers: { authorization: `Bearer ${token.accessToken}` },
+      const response = await fetch(next.href, {
+        headers: { authorization: `Bearer ${token.accessToken}`, accept: 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(this.#config.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
       })

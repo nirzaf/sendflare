@@ -169,7 +169,9 @@ domains.get('/microsoft-tenant', async (c) => {
 
   try {
     return response(await provider.listTenantDomains())
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unexpected error.'
+    console.warn('[microsoft-tenant-domains]', message)
     return response({ status: 'unavailable', domains: [] })
   }
 })
