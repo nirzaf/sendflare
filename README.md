@@ -4,25 +4,19 @@
 
 # Studytomy Portal
 
-### **Resend, on _your_ Cloudflare.**
-
-The complete email platform — transactional sending, marketing broadcasts, automations,
-inbound mail with threading and deliverability analytics — running entirely on Cloudflare
-Workers, **in your own account**. Drop-in compatible with the Resend API. MIT licensed.
-Also runs on a Node server. This repository is the Studytomy fork of MailySend.
+Studytomy Portal is a self-hosted email platform for transactional sending, broadcasts,
+automations, and inbound mail. It supports the Resend API and runs on Cloudflare Workers
+or Node.js. Studytomy maintains this fork of MailySend with Microsoft 365 integration.
 
 [**Studytomy Portal**](https://mail-api.quadrate.lk) &nbsp;·&nbsp;
 [Upstream project](https://github.com/GagnDeep/mailysend) &nbsp;·&nbsp;
-[Upstream docs](https://mailysend.com/docs) &nbsp;·&nbsp;
-[Dashboard tour](https://mailysend.com/dashboard-tour) &nbsp;·&nbsp;
-[Honest comparisons](https://mailysend.com/compare) &nbsp;·&nbsp;
-[Cost](https://mailysend.com/pricing)
+[Upstream docs](https://mailysend.com/docs)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-E8500F.svg)](LICENSE)
 [![Runs on Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020.svg)](https://workers.cloudflare.com/)
 [![Also runs on Node 24](https://img.shields.io/badge/also%20runs%20on-Node%2024-3C873A.svg)](https://nodejs.org/)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
+[Get running](#get-running) · [Microsoft 365](#microsoft-365) · [Production deployment](#production-deployment) · [Architecture](#architecture)
 
 </div>
 
@@ -30,10 +24,9 @@ Also runs on a Node server. This repository is the Studytomy fork of MailySend.
 
 ## Changes in this fork
 
-- **Microsoft Graph sending.** Microsoft 365 tenants can use Exchange Online as a sending transport. Administrators authorize the sending application for the appropriate mailboxes through Exchange Online Application RBAC. Graph's `202 Accepted` response is recorded as provider acceptance. [Microsoft Graph setup](docs/MICROSOFT_GRAPH.md)
-- **Microsoft 365 workspace connection.** Workspace owners can verify an Entra administrator and review the tenant, directory roles, and delegated scopes returned at sign-in. Enabling the page requires a separate Entra registration. [Administrator sign-in setup](docs/MICROSOFT_GRAPH.md#connect-a-microsoft-365-administrator-to-a-workspace)
-- **Bun toolchain and production builds.** The fork uses Bun for dependency management and scripts. Both the Cloudflare Worker and Node builds prerender public pages without initializing application storage. Node startup preserves queued mail when recovering an interrupted initial migration.
-- **Production CI/CD.** Pushes to `main` trigger Cloudflare Workers Builds to verify, build, and deploy the existing Worker at `mail-api.quadrate.lk`. The pipeline checks `/v1/health` after deployment. GitHub Actions also offers a manual redeploy from `main`. [CI workflow](.github/workflows/ci.yml)
+- **Microsoft 365 integrations.** Send from approved Exchange Online mailboxes through Microsoft Graph, or connect a Microsoft 365 administrator to review the tenant, roles, and delegated scopes. [Setup for both integrations](#microsoft-365)
+- **Bun and build reliability.** Bun manages dependencies and runs project scripts. Node and Cloudflare builds prerender public pages without initializing storage, and Node preserves queued mail during recovery from an interrupted initial migration.
+- **Production CI/CD.** Cloudflare Workers Builds verifies and deploys pushes to `main`. GitHub Actions provides a manual redeploy. [Production deployment](#production-deployment)
 
 ---
 
@@ -43,8 +36,8 @@ You like Resend's API. You do not like that your sending history, your contact l
 your bounce data live in someone else's account, on their retention policy, at a per-email
 markup over what the bytes actually cost.
 
-MailySend is that API — reimplemented on Cloudflare's own primitives — plus everything a
-platform can do only when it runs where your data already is.
+Studytomy Portal gives you that API alongside message history, contacts, and analytics in
+your own deployment.
 
 ```diff
   import { Resend } from 'resend'
@@ -75,11 +68,11 @@ if you would rather be explicit.
 | 🎨 **Templates** | Handlebars, MJML, a restricted JSX AST compiler, versioning with diff and rollback |
 | 🔗 **Webhooks** | HMAC-signed, retried on a queue then a durable tail, every attempt's response stored, replayable |
 | 🔐 **Auth** | Passkeys and single-use recovery codes for the dashboard, Cloudflare Access when you have it, a CLI device flow, hashed API keys for the API, RBAC, invites, audit log — and no password store anywhere |
-| 🚀 **SEO built in** | 42 prerendered pages (marketing, docs and 26 guides), JSON-LD, OG images, `sitemap.xml`, `robots.txt`, `llms.txt` |
+| 🚀 **SEO built in** | Prerendered marketing pages, docs, and guides, plus JSON-LD, Open Graph images, `sitemap.xml`, `robots.txt`, and `llms.txt` |
 
 ---
 
-## How it compares
+## Upstream comparisons
 
 ### MailySend vs. the hosted services
 
@@ -226,85 +219,37 @@ in the product ends in "contact support".
 
 ## Get running
 
-### Path 1 — Cloudflare Workers (upstream one-click deploy)
+### Self-host on Cloudflare Workers
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
+Connect your copy of this repository to Workers Builds and use these commands for a new
+self-hosted instance.
 
-The button forks the repo, connects it to Workers Builds, then builds and deploys. The
-build creates the account resources the Worker binds — see below; the button itself
-provisions less than its documentation implies.
-
-**The deploy form has no fields on it.** There is nothing you need to know before the
-first boot: on its first request the instance applies its own migrations, creates the
-workspace, generates and stores a 32-byte signing secret, learns its own public URL from
-the request it is answering, and prints one bootstrap API key to the log.
-
-That form is built from the repo's `.env.example`, and it is worth knowing exactly what
-Cloudflare does with it: it shows key names only — never the comments — it stores every
-answer as a secret, and it does **not** prefill from the values in the file. So a key with
-a perfectly good default renders as a blank, masked, mandatory-looking password box,
-indistinguishable from a credential the deployment cannot start without. That is why the
-file carries no keys at all. Every variable — `MS_MODE`, `MS_LANDING`,
-`MS_DEFAULT_PROVIDER`, `EVENT_DETAIL`, `MS_OWNER_EMAIL` and the `MS_OIDC_*` group — is
-listed with its default in [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and set
-afterwards with `wrangler secret put` or a `vars` entry.
-
-When it finishes, open the deployment's URL. It lands on **`/setup`**, where you claim the
-instance with a passkey — no email, no DNS and no identity provider needed, because a
-freshly deployed Worker has none of those.
-
-The first person to reach `/setup` takes the deployment, so claim it now rather than
-later. Setting `MS_OWNER_EMAIL` narrows the claim to one address — it does not create an
-owner, it restricts who may become one. For a URL that is public before you get to it,
-`MS_REQUIRE_CLAIM_CODE=1` makes first boot print a **claim code** to the deploy log
-(`wrangler tail`, or the Worker's *Logs* tab) that `/setup` then demands, so whoever finds
-the deployment first cannot claim it without reading its log. Everything else can wait
-until you are inside.
-
-**The build creates what the button does not.** `wrangler deploy` validates every binding
-before it uploads, so a missing queue or namespace is a failed deploy rather than a
-degraded Worker — a clean account used to fail one resource at a time. `build:cf` therefore
-ends by running `scripts/ensure-resources.mjs`, which creates the twelve queues, the R2
-bucket, the D1 database and the two KV namespaces, then writes the generated D1 and KV ids
-into the config wrangler deploys. It matches by name and creates only what is missing, so
-every build after the first is a no-op — which matters, because re-creating `SUPPRESSIONS`
-rather than reusing it would silently empty it. It acts only inside Workers Builds
-(`WORKERS_CI=1`) or under `MS_ENSURE_RESOURCES=1`, so building locally never touches your
-account. Analytics Engine datasets need nothing; they are created on first write.
-
-To do it yourself instead, from your own machine:
-
-```bash
-export CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=...
-bunx mailysend provision
-```
-
-That token needs `Queues:Edit`, plus `Workers Scripts:Edit`, `D1:Edit`, `Workers KV:Edit`
-and `Workers R2:Edit` if you also deploy with it rather than from the button.
-`.github/workflows/deploy.yml` runs both steps on `workflow_dispatch` if you would rather
-it happened in CI.
-
-`build:cf` ends by writing a root `wrangler.json` — a copy of the config Vite generates next
-to the bundle, with its paths rewritten, regenerated on every build and gitignored. Set the
-build and deploy commands explicitly so Workers Builds uses the intended Cloudflare target.
-
-To set them explicitly instead, under **Workers → your Worker → Settings → Builds**:
-
-| | |
+| Step | Command |
 |---|---|
-| Build command | `bun run build:cf` |
-| Deploy command | `bunx wrangler deploy -c apps/app/.output-cf/server/wrangler.json` |
+| Build | `bun run build:cf` |
+| Deploy | `bunx wrangler deploy --config apps/app/.output-cf/server/wrangler.json` |
 
-The `-c` matters: the Worker is built by Vite, and the wrangler config it deploys from is
-the one Vite generates next to the bundle, not the `apps/app/wrangler.jsonc` you edit.
+Vite writes the deployable Wrangler config next to the Worker bundle. During Workers Builds,
+the build resolves the D1 and KV bindings and provisions missing queues and storage as
+needed. The deployment credential needs access to the relevant resources. For local
+provisioning and the generic GitHub deployment workflow, see the configuration guide.
+[Workers Builds configuration](docs/CONFIGURATION.md#workers-builds) · [Deployment workflow](.github/workflows/deploy.yml)
 
-### Path 2 — a Node server (no Cloudflare account)
+Open `/setup` to claim the instance with a passkey. To require a claim code for a public
+instance, set `MS_REQUIRE_CLAIM_CODE=1` before its first request and retrieve the code from
+the Worker logs. [First-run configuration](docs/CONFIGURATION.md#first-run)
 
-`node:sqlite` backs the database, the filesystem backs blobs, and in-process actors back
-the Durable Objects. Same code, different driver.
+The one-click button installs the upstream MailySend project.
+
+[![Deploy upstream MailySend to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/GagnDeep/mailysend)
+
+### Self-host on Node.js
+
+Use Bun 1.4.5 for installation and builds, and Node.js 24 to run the server. The Node target
+uses SQLite for storage and queues, the filesystem for blobs, and in-process actors.
 
 ```bash
-bun install
+bun install --frozen-lockfile
 bun run build:node
 PORT=8917 node apps/app/node-server.mjs
 ```
@@ -380,11 +325,14 @@ site.
 
 </details>
 
-### Then send something
+### Try the send API
+
+Create a test API key in **API Keys**. Test sends return message IDs without contacting a
+mail provider. Replace the example URL and key with your instance URL and test key.
 
 ```bash
-curl https://your-deployment/v1/emails \
-  -H "Authorization: Bearer ms_live_..." \
+curl --fail-with-body https://your-deployment/v1/emails \
+  -H "Authorization: Bearer ms_test_..." \
   -H "Content-Type: application/json" \
   -d '{
     "from": "you@your-domain.com",
@@ -399,7 +347,9 @@ ours, minted at accept time, so it survives a failover, a provider migration, an
 provider that loses its own id. `provider_message_id` is recorded later and is queryable,
 but it is never the identity of a message.
 
-If nothing arrives, do not go looking screen by screen:
+For live sending, configure a transport and authorize your sender, then create a live
+API key. If delivery stalls, run the CLI diagnostic against that instance.
+[Sending guide](docs/SENDING.md)
 
 ```bash
 npx mailysend doctor
@@ -512,6 +462,48 @@ What changes:
 
 ---
 
+## Microsoft 365
+
+Studytomy Portal uses separate Microsoft Entra applications for outbound mail and
+administrator sign-in. Configure the integration you need after claiming the workspace.
+
+| Integration | Where to start | What to configure |
+|---|---|---|
+| **Send through Exchange Online** | **Settings → Transports → Microsoft Graph / Microsoft 365** | Authorize the sending app for the approved mailboxes with Exchange Online Application RBAC. Set a dedicated `MS_DATA_KEY` of at least 32 characters before saving the Graph credentials in the dashboard. |
+| **Connect a tenant administrator** | **Settings → Transports → Connect a Microsoft 365 administrator** | Register a single-tenant Entra web app with delegated `User.Read` and set `groupMembershipClaims` to `DirectoryRole`. Add a web redirect URI ending in `/v1/microsoft-365/callback`, using your deployment's HTTPS origin. Configure the deployment's `MS_M365_CONNECT_*` settings. |
+
+The workspace connection records a snapshot of the verified tenant, administrator, roles,
+and delegated scopes. Use **Verify again with Microsoft** to refresh it. The sending
+transport records Graph's `202 Accepted` as provider acceptance. A delivery status requires
+evidence beyond that response.
+[Exchange Online transport setup](docs/MICROSOFT_GRAPH.md) · [Administrator sign-in setup](docs/MICROSOFT_GRAPH.md#connect-a-microsoft-365-administrator-to-a-workspace)
+
+---
+
+## Production deployment
+
+The Studytomy deployment serves `mail-api.quadrate.lk` on the `studytomy-mailservice`
+Worker. Cloudflare Workers Builds verifies pushes to `main`, runs `bun run build:cf:production`,
+and deploys the bundle using `apps/app/.output-cf/server/wrangler.production.json`.
+The production build validates the bundle with a Wrangler dry run and reuses the existing
+D1, KV, R2, and queue bindings. After deploy, the pipeline checks that `/v1/health` returns
+`status: operational` and `database: ok`.
+
+GitHub Actions runs lint, typechecking, and tests. To redeploy the current `main` commit
+manually, run the **CI** workflow on `main`. The deployment job reads its Cloudflare
+credential and binding IDs from the `production` environment.
+[Production build config](scripts/configure-production-worker.mjs) · [CI workflow](.github/workflows/ci.yml)
+
+```bash
+curl --fail-with-body https://mail-api.quadrate.lk/v1/health
+```
+
+The production instance requires a claim code during initial setup and uses Microsoft
+Graph as its default sending transport. To deploy your own instance, use the
+[self-hosted build instructions](#self-host-on-cloudflare-workers).
+
+---
+
 ## What we are honest about
 
 A deliverability product that overstates what it measures loses credibility permanently.
@@ -560,6 +552,24 @@ These appear in the docs, in the UI, and here.
 
 ## Architecture
 
+The dashboard uses TanStack Start and React. The app serves the REST API through Hono and
+exposes an MCP server at `/mcp`.
+Cloudflare Workers uses D1 for relational data, KV for caching and suppressions, R2 for
+attachments and archives, and Queues for background processing. The Node target implements
+the same application interfaces using local storage and in-process workers.
+
+```mermaid
+flowchart LR
+    Client[Business application] --> API[Studytomy Portal API]
+    API --> D1[(D1 message data)]
+    API --> R2[(R2 attachments)]
+    API --> Queue[Cloudflare Queues]
+    Queue --> Worker[Sending worker]
+    Worker -->|Acquires app token| Entra[Microsoft Entra ID]
+    Worker -->|Submits mail| Graph[Microsoft Graph]
+    Graph --> Exchange[Exchange Online]
+```
+
 ```
 apps/
   app/          TanStack Start SSR + Hono /v1 + /mcp + every Durable Object
@@ -574,7 +584,7 @@ packages/
   core/           ids, the tenancy seams, every durable key, crypto
   db/             Drizzle schema and one migration set for D1 *and* node:sqlite
   platform/       the runtime seam: Sql, Kv, Blob, Queue, Actor, Analytics
-  providers/      cloudflare | ses | resend | smtp adapters, routing and failover
+  providers/      Cloudflare, SES, Resend, SMTP, and Microsoft Graph adapters
   events/         one normalized schema, deterministic ids, the state ladder
   durable/        every actor class
   segments/       the DSL parser and its parameterised SQL compiler
@@ -626,9 +636,8 @@ hour that just expired.
 
 ## Configuration
 
-**Nothing here is required.** The table is what you may want to override, not a checklist
-to work through before the first boot — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
-for the long form.
+The base application can start with defaults. Set the variables for the integrations you
+enable. [Configuration reference](docs/CONFIGURATION.md)
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -636,8 +645,11 @@ for the long form.
 | `MS_PUBLIC_URL` | learned from the first non-local request | Base URL for every link the app mints. Set it to pin the value, e.g. behind a proxy that rewrites the Host |
 | `MS_TRACKING_URL` | `MS_PUBLIC_URL` | Separate tracking domain, if you have one |
 | `MS_MODE` | `single` | `single` (self-hosted) or `saas` |
-| `MS_DATA_KEY` | `MS_SECRET` for existing credentials | Encrypts stored provider credentials; Microsoft Graph requires a dedicated key of at least 32 characters |
+| `MS_DATA_KEY` | `MS_SECRET` for existing credentials | Encrypts stored provider credentials. Set a dedicated key of at least 32 characters before saving Microsoft Graph credentials in the dashboard. |
 | `MS_DEFAULT_PROVIDER` | `cloudflare` | Fallback transport when nothing is configured; `microsoft_graph` fails closed if Graph is unavailable |
+| `MS_M365_CONNECT_TENANT_ID` | — | Directory ID for Microsoft 365 administrator sign-in |
+| `MS_M365_CONNECT_CLIENT_ID` | — | Client ID of the Entra sign-in app |
+| `MS_M365_CONNECT_CLIENT_SECRET` | — | Server-side secret for the Entra sign-in app |
 | `MS_OWNER_EMAIL` | — | Optional and *restrictive*: it does not create an owner, it limits who may claim the instance at `/setup`. Not on the Cloudflare deploy form — set it with `wrangler secret put`. When set, the claim code is not asked for |
 | `MS_REQUIRE_CLAIM_CODE` | off | `1`, `true`, `yes`, `on` or `required` mints a claim code on first boot, prints it to the log and makes `/setup` ask for it. For a URL that is public before you reach `/setup` |
 | `MS_LANDING` | `app` in single mode | What `/` serves. `app` redirects to your dashboard (or `/setup` while unclaimed); `marketing` serves the public site, which is what `mailysend.com` runs |
@@ -649,9 +661,9 @@ for the long form.
 Microsoft Graph environment settings and mailbox-scoped Exchange setup are documented
 in [docs/MICROSOFT_GRAPH.md](docs/MICROSOFT_GRAPH.md).
 
-Provider credentials set in the dashboard are stored as AES-GCM ciphertext and are never
-returned by the API. Environment variables are the fallback, which is what lets a fresh
-deployment send on its very first request.
+The dashboard encrypts stored provider credentials with AES-GCM. The API returns their
+configuration status. Follow the transport guide to configure Microsoft Graph with
+deployment secrets instead. [Microsoft Graph transport configuration](docs/MICROSOFT_GRAPH.md#3-configure-the-transport)
 
 ---
 
@@ -682,6 +694,10 @@ no domain to disagree about; seeding first is the fix.
 node apps/app/node-server.mjs &
 KEY=ms_live_... bun run tsx scripts/contract-check.mts
 ```
+
+### Upstream contributions
+
+Studytomy has submitted focused fixes to the source project. [SDK renderer test](https://github.com/GagnDeep/mailysend/pull/7) · [Node queue recovery](https://github.com/GagnDeep/mailysend/pull/8) · [Production prerendering](https://github.com/GagnDeep/mailysend/pull/9)
 
 ---
 
