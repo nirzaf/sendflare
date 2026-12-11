@@ -274,11 +274,17 @@ secrets `MS_OIDC_CLIENT_SECRET` and `MS_GRAPH_CLIENT_SECRET`.
 
 The portal uses the dedicated registration when the three
 `MS_M365_CONNECT_*` credentials are configured. To reuse the dashboard sign-in
-app as a fallback, leave the three dedicated credentials unset and set
-`MS_M365_CONNECT_USE_OIDC=1`. Add `$PORTAL_ORIGIN/v1/microsoft-365/callback`
-to the dashboard app's Web redirect list alongside its existing callback.
-Configure delegated `User.Read` on the dashboard app using its client ID in the
-commands below. This connection flow requests that scope during consent.
+app as a fallback, leave `MS_M365_CONNECT_TENANT_ID`,
+`MS_M365_CONNECT_CLIENT_ID`, and `MS_M365_CONNECT_CLIENT_SECRET` unset. Set
+`MS_M365_CONNECT_USE_OIDC=1` and redeploy. A partially configured dedicated app
+prevents fallback. The shared app uses the existing single-tenant `MS_OIDC_*`
+configuration and credential, including its Secrets Store binding when present.
+
+In Entra **Authentication**, add `$PORTAL_ORIGIN/v1/microsoft-365/callback`
+as a Web redirect URI alongside `$PORTAL_ORIGIN/v1/auth/oidc/callback`. Keep
+`groupMembershipClaims` set to `DirectoryRole` and configure Microsoft Graph
+delegated `User.Read` on the dashboard app. Use its client ID in the permission
+command below. The connection flow requests that scope at sign-in.
 
 For a dedicated app, repeat the dashboard CLI registration step with a separate display name and
 `$PORTAL_ORIGIN/v1/microsoft-365/callback`. Apply the same `DirectoryRole`
@@ -303,3 +309,26 @@ administrator with an active supported role, and verify the displayed tenant,
 administrator identity, Entra roles, and delegated scopes. Use **Verify again
 with Microsoft** to refresh the snapshot.
 [Administrator connection details](MICROSOFT_GRAPH.md)
+
+### Verify the fallback in a private window
+
+1. Close any existing private windows to start without a portal or Microsoft
+   session. Open a new private window and visit
+   `<portal-origin>/app/microsoft-365`. Check that the portal redirects to its
+   sign-in page.
+2. Select **Continue with Microsoft**. Sign in with a work account already
+   linked to the portal workspace owner and with an active supported Entra
+   administrator role. Complete Microsoft authentication and confirm the
+   browser returns to the signed-in portal.
+3. On **Connect Microsoft 365**, select **Continue with Microsoft** for a new
+   connection or **Verify again with Microsoft** for an existing one. Select
+   the tenant administrator and follow your tenant's consent policy if Microsoft
+   prompts for profile access.
+4. Confirm the portal reports **Microsoft 365 is connected to this workspace**
+   and the **Verified** timestamp reflects this attempt. A previously saved
+   connection can still appear after an unsuccessful attempt.
+5. Under **Verified identity claims**, compare the **Application ID** with
+   `MS_OIDC_CLIENT_ID` or the dashboard registration's **Application (client)
+   ID** in Entra. The match confirms the dashboard fallback handled the
+   connection. Under **Roles and granted permissions**, confirm the expected
+   administrator role and delegated `User.Read` scope.
