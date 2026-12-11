@@ -204,7 +204,7 @@ export class MicrosoftGraphProvider implements Provider {
       visited.add(next.href)
       const response = await fetch(next.href, {
         headers: { authorization: `Bearer ${token.accessToken}`, accept: 'application/json' },
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(this.#config.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
       })
       if (response.status === 401) this.#invalidateToken(token.accessToken)

@@ -122,6 +122,9 @@ describe('Microsoft Graph configuration and authorization', () => {
       ],
     })
     expect(await (await h.fetch('/v1/domains', { cookie })).json()).toMatchObject({ data: [] })
+    expect(upstream.mock.calls.map(([url]) => String(url))).toContain(
+      'https://graph.microsoft.com/v1.0/domains',
+    )
   })
 
   it('uses the tenant mailbox policy for unregistered local domains and explicit live test senders', async () => {
