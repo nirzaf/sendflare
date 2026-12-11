@@ -98,6 +98,9 @@ const env: Env = {
   ...(process.env.MS_GRAPH_MAX_CONCURRENT_REQUESTS
     ? { MS_GRAPH_MAX_CONCURRENT_REQUESTS: process.env.MS_GRAPH_MAX_CONCURRENT_REQUESTS }
     : {}),
+  MS_M365_CONNECT_TENANT_ID: process.env.MS_M365_CONNECT_TENANT_ID,
+  MS_M365_CONNECT_CLIENT_ID: process.env.MS_M365_CONNECT_CLIENT_ID,
+  MS_M365_CONNECT_CLIENT_SECRET: process.env.MS_M365_CONNECT_CLIENT_SECRET,
   ...(process.env.EVENT_DETAIL ? { EVENT_DETAIL: process.env.EVENT_DETAIL as 'on' | 'off' } : {}),
   ...(process.env.MS_OWNER_EMAIL ? { MS_OWNER_EMAIL: process.env.MS_OWNER_EMAIL } : {}),
   ...(process.env.MS_OIDC_ISSUER ? { MS_OIDC_ISSUER: process.env.MS_OIDC_ISSUER } : {}),

@@ -25,7 +25,7 @@ import { createRouter } from './base.ts'
 const oidc = createRouter()
 
 /** Ten minutes is longer than any human takes and shorter than any useful replay. */
-const FLOW_TTL_MS = 10 * 60_000
+export const FLOW_TTL_MS = 10 * 60_000
 const STATE_COOKIE = 'ms_oidc'
 const DISCOVERY_TTL_SECONDS = 3600
 
@@ -97,7 +97,7 @@ export async function discover(issuer: string): Promise<Discovery> {
 // The signed flow cookie
 // ---------------------------------------------------------------------------
 
-interface FlowState {
+export interface FlowState {
   state: string
   nonce: string
   verifier: string
@@ -111,19 +111,23 @@ interface FlowState {
  * There is nothing here worth a row: the whole value is meaningless ten minutes
  * later, and signing it means a tampered cookie is rejected without a lookup.
  */
-async function sealFlow(flow: FlowState, secret: string): Promise<string> {
+export async function sealFlow(flow: FlowState, secret: string): Promise<string> {
   const payload = base64url.encode(JSON.stringify(flow))
   return `${payload}.${await hmacHex(secret, payload)}`
 }
 
-async function openFlow(value: string | undefined, secret: string): Promise<FlowState | null> {
+export async function openFlow<T extends FlowState = FlowState>(
+  value: string | undefined,
+  secret: string,
+): Promise<T | null> {
   if (!value) return null
   const [payload, signature] = value.split('.')
   if (!payload || !signature) return null
   if (!timingSafeEqual(signature, await hmacHex(secret, payload))) return null
   try {
-    const flow = JSON.parse(base64url.decodeText(payload)) as FlowState
-    return Date.now() - flow.at > FLOW_TTL_MS ? null : flow
+    const flow = JSON.parse(base64url.decodeText(payload)) as T
+    const age = Date.now() - flow.at
+    return age >= 0 && age <= FLOW_TTL_MS ? flow : null
   } catch {
     return null
   }
@@ -143,10 +147,11 @@ const flowCookie = (value: string, publicUrl: string, maxAge: number): string =>
     .filter(Boolean)
     .join('; ')
 
-const randomToken = (): string => base64url.encode(crypto.getRandomValues(new Uint8Array(32)))
+export const randomToken = (): string =>
+  base64url.encode(crypto.getRandomValues(new Uint8Array(32)))
 
 /** PKCE S256, per RFC 7636. Plain is not offered: it protects nothing. */
-async function challengeFor(verifier: string): Promise<string> {
+export async function challengeFor(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(verifier) as unknown as ArrayBuffer,
@@ -341,11 +346,16 @@ export interface IdTokenClaims {
   email?: string
   email_verified?: boolean
   name?: string
+  tid?: string
+  oid?: string
+  wids?: string[]
+  roles?: string[]
 }
 
 interface Jwk extends JsonWebKey {
   kid?: string
   alg?: string
+  issuer?: string
 }
 
 /** JWKS changes when the provider rotates; an hour is the usual advice. */
@@ -390,6 +400,7 @@ export async function verifyIdToken(
   token: string,
   config: Pick<OidcConfig, 'issuer' | 'clientId'>,
   jwksUri: string,
+  keyIssuer?: (issuer: string | undefined) => boolean,
 ): Promise<IdTokenClaims> {
   const [headerPart, payloadPart, signaturePart] = token.split('.')
   if (!headerPart || !payloadPart || !signaturePart) {
@@ -413,13 +424,13 @@ export async function verifyIdToken(
     })
   }
 
-  const keys = await jwks(jwksUri)
+  const keys = (await jwks(jwksUri)).filter((key) => !keyIssuer || keyIssuer(key.issuer))
   const candidates = header.kid ? keys.filter((key) => key.kid === header.kid) : keys
   const signature = base64url.decode(signaturePart)
   const signed = new TextEncoder().encode(`${headerPart}.${payloadPart}`)
 
   let valid = false
-  for (const jwk of candidates.length > 0 ? candidates : keys) {
+  for (const jwk of candidates.length > 0 || keyIssuer ? candidates : keys) {
     try {
       const key = await crypto.subtle.importKey('jwk', jwk, algorithm.import, false, ['verify'])
       if (

@@ -50,6 +50,9 @@ overwrites a secret on every deploy.
 | `MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE` | `50` | To + CC + BCC per message; maximum `500` |
 | `MS_GRAPH_MAX_RECIPIENTS_PER_DAY` | `5000` | Rolling recipient limit; maximum `10000` |
 | `MS_GRAPH_MAX_CONCURRENT_REQUESTS` | `2` | Concurrent Graph requests; maximum `20` |
+| `MS_M365_CONNECT_TENANT_ID` | — | Entra directory ID for the Microsoft 365 workspace connection page |
+| `MS_M365_CONNECT_CLIENT_ID` | — | Client ID of the Entra web app used for administrator sign-in |
+| `MS_M365_CONNECT_CLIENT_SECRET` | — | Client secret for the sign-in app; set it as a deployment secret |
 | `MS_OWNER_EMAIL` | — | Optional and *restrictive*: it does not create an owner, it limits who may claim the instance at `/setup`. Setting it also means `/setup` does not ask for the claim code — one lock instead of two. Not on the deploy form |
 | `MS_REQUIRE_CLAIM_CODE` | off | `1`, `true`, `yes`, `on` or `required` mints a claim code on first boot, prints it to the log and makes `/setup` ask for it. For a URL that is public before you reach `/setup`; the cost is a credential that exists only in a log line. Read on every `/setup`, so turning it off lets the operator of a deployment that already has a code straight in |
 | `MS_LANDING` | `app` when `MS_MODE=single`, else `marketing` | What `/` serves: `app` redirects to the dashboard (or `/setup` while unclaimed), `marketing` serves the public site |

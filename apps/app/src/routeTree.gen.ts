@@ -32,6 +32,7 @@ import { Route as AppInboundRouteImport } from './routes/app/inbound'
 import { Route as AppLogsRouteImport } from './routes/app/logs'
 import { Route as AppMailRouteImport } from './routes/app/mail'
 import { Route as AppMailboxesRouteImport } from './routes/app/mailboxes'
+import { Route as AppMicrosoft365RouteImport } from './routes/app/microsoft-365'
 import { Route as AppPlacementRouteImport } from './routes/app/placement'
 import { Route as AppPreferencesRouteImport } from './routes/app/preferences'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
@@ -197,6 +198,11 @@ const AppMailRoute = AppMailRouteImport.update({
 const AppMailboxesRoute = AppMailboxesRouteImport.update({
   id: '/mailboxes',
   path: '/mailboxes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMicrosoft365Route = AppMicrosoft365RouteImport.update({
+  id: '/microsoft-365',
+  path: '/microsoft-365',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPlacementRoute = AppPlacementRouteImport.update({
@@ -497,6 +503,7 @@ export interface FileRoutesByFullPath {
   '/app/logs': typeof AppLogsRoute
   '/app/mail': typeof AppMailRoute
   '/app/mailboxes': typeof AppMailboxesRoute
+  '/app/microsoft-365': typeof AppMicrosoft365Route
   '/app/placement': typeof AppPlacementRoute
   '/app/preferences': typeof AppPreferencesRoute
   '/app/settings': typeof AppSettingsRoute
@@ -572,6 +579,7 @@ export interface FileRoutesByTo {
   '/app/logs': typeof AppLogsRoute
   '/app/mail': typeof AppMailRoute
   '/app/mailboxes': typeof AppMailboxesRoute
+  '/app/microsoft-365': typeof AppMicrosoft365Route
   '/app/placement': typeof AppPlacementRoute
   '/app/preferences': typeof AppPreferencesRoute
   '/app/settings': typeof AppSettingsRoute
@@ -649,6 +657,7 @@ export interface FileRoutesById {
   '/app/logs': typeof AppLogsRoute
   '/app/mail': typeof AppMailRoute
   '/app/mailboxes': typeof AppMailboxesRoute
+  '/app/microsoft-365': typeof AppMicrosoft365Route
   '/app/placement': typeof AppPlacementRoute
   '/app/preferences': typeof AppPreferencesRoute
   '/app/settings': typeof AppSettingsRoute
@@ -727,6 +736,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/mail'
     | '/app/mailboxes'
+    | '/app/microsoft-365'
     | '/app/placement'
     | '/app/preferences'
     | '/app/settings'
@@ -802,6 +812,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/mail'
     | '/app/mailboxes'
+    | '/app/microsoft-365'
     | '/app/placement'
     | '/app/preferences'
     | '/app/settings'
@@ -878,6 +889,7 @@ export interface FileRouteTypes {
     | '/app/logs'
     | '/app/mail'
     | '/app/mailboxes'
+    | '/app/microsoft-365'
     | '/app/placement'
     | '/app/preferences'
     | '/app/settings'
@@ -1140,6 +1152,13 @@ declare module '@tanstack/react-router' {
       path: '/mailboxes'
       fullPath: '/app/mailboxes'
       preLoaderRoute: typeof AppMailboxesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/microsoft-365': {
+      id: '/app/microsoft-365'
+      path: '/microsoft-365'
+      fullPath: '/app/microsoft-365'
+      preLoaderRoute: typeof AppMicrosoft365RouteImport
       parentRoute: typeof AppRoute
     }
     '/app/placement': {
@@ -1511,6 +1530,7 @@ interface AppRouteChildren {
   AppLogsRoute: typeof AppLogsRoute
   AppMailRoute: typeof AppMailRoute
   AppMailboxesRoute: typeof AppMailboxesRoute
+  AppMicrosoft365Route: typeof AppMicrosoft365Route
   AppPlacementRoute: typeof AppPlacementRoute
   AppPreferencesRoute: typeof AppPreferencesRoute
   AppSettingsRoute: typeof AppSettingsRoute
@@ -1544,6 +1564,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLogsRoute: AppLogsRoute,
   AppMailRoute: AppMailRoute,
   AppMailboxesRoute: AppMailboxesRoute,
+  AppMicrosoft365Route: AppMicrosoft365Route,
   AppPlacementRoute: AppPlacementRoute,
   AppPreferencesRoute: AppPreferencesRoute,
   AppSettingsRoute: AppSettingsRoute,

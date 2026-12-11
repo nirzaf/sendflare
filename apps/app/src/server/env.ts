@@ -29,6 +29,10 @@ export interface Env {
   MS_GRAPH_MAX_RECIPIENTS_PER_MESSAGE?: string
   MS_GRAPH_MAX_RECIPIENTS_PER_DAY?: string
   MS_GRAPH_MAX_CONCURRENT_REQUESTS?: string
+  /** Separate Microsoft Entra registration for the workspace connection flow. */
+  MS_M365_CONNECT_TENANT_ID?: string
+  MS_M365_CONNECT_CLIENT_ID?: string
+  MS_M365_CONNECT_CLIENT_SECRET?: string
   MS_LOG_LEVEL?: 'debug' | 'info' | 'warn' | 'error'
   /**
    * The dashboard owner. Their first sign-in is what turns a fresh deployment

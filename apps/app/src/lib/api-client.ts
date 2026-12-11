@@ -9,6 +9,7 @@ import {
   Email,
   ErrorBody,
   listResponse,
+  Microsoft365Status,
   PlacementFigure,
   Segment,
   Suppression,
@@ -1271,6 +1272,11 @@ export const createApiClient = (scope: RequestScope) => {
       post(`/providers/${name}/test-send`, ProviderSendTest, { recipient }),
     deleteProvider: (name: string) =>
       del(`/providers/${name}`, z.object({ object: z.string(), deleted: z.literal(true) })),
+
+    microsoft365Status: () => get('/microsoft-365', Microsoft365Status),
+    connectMicrosoft365: () =>
+      post('/microsoft-365/connect', z.object({ authorization_url: z.url() }), {}),
+    disconnectMicrosoft365: () => del('/microsoft-365', z.object({ deleted: z.literal(true) })),
 
     // --- settings, team, preference centre ---------------------------------
     getSettings: () => get('/workspace/settings', WorkspaceSettings),

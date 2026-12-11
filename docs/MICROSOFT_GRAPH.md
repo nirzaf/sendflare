@@ -184,3 +184,43 @@ Studytomy Portal DKIM signatures or return-path headers.
 Transactional open and click tracking stay off by default for new domains. No
 live Graph delivery is claimed by mocked tests; a real smoke send requires
 authorized Entra/Exchange credentials and a designated recipient.
+
+## Connect a Microsoft 365 administrator to a workspace
+
+Workspace owners can open **Settings → Transports → Connect a Microsoft 365
+administrator**. Microsoft handles sign-in in its own window. Studytomy Portal
+records the verified tenant, administrator identity, Entra directory roles, and
+delegated scopes returned for this sign-in. This is a snapshot. Use **Verify
+again with Microsoft** to check the current roles and scopes.
+
+### Set up the sign-in application
+
+1. In Microsoft Entra, register a single-tenant application for this connection.
+   Add a **Web** redirect URI matching the one shown on the connection page:
+   `https://your-deployment/v1/microsoft-365/callback`.
+2. Add Microsoft Graph **delegated** `User.Read`. The app uses it to confirm
+   the signed-in account with Graph. Approve the requested access according
+   to your tenant's consent policy.
+3. In the app manifest set `"groupMembershipClaims": "DirectoryRole"` so
+   Microsoft emits the `wids` directory roles claim in the ID token.
+   Sign in with an active Global, Exchange, Application, Cloud Application,
+   or Privileged Role Administrator role. If you use Privileged Identity
+   Management, activate the role before signing in.
+4. Set `MS_M365_CONNECT_TENANT_ID` and `MS_M365_CONNECT_CLIENT_ID` in the
+   deployment configuration. Set `MS_M365_CONNECT_CLIENT_SECRET` as a server
+   secret. On Cloudflare use Wrangler secrets, and on Node use the process
+   environment. The sign-in registration is tied to one tenant per deployment.
+
+The connection stores the verification snapshot. Microsoft tokens, passwords,
+and refresh tokens are excluded. A workspace owner can disconnect the workspace
+to remove its snapshot. Review tenant consent in Microsoft Entra if you also
+want to revoke the app's delegated access.
+
+For outbound email, complete the separate Exchange mailbox authorization and
+Microsoft Graph transport setup above. The delegated permission shown on the
+connection page covers the administrator's profile. The sending transport uses
+its own application credentials and mailbox scope.
+
+Microsoft references: [Authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow),
+[directory role claims](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-fed-group-claims),
+[Microsoft Graph profile permissions](https://learn.microsoft.com/en-us/graph/api/user-get?view=graph-rest-1.0).

@@ -70,6 +70,16 @@ export const ERRORS = {
     name: 'restricted_api_key',
     message: 'This API key does not have permission for that action.',
   },
+  workspace_owner_required: {
+    status: 403,
+    name: 'forbidden',
+    message: 'A workspace owner must manage the connection.',
+  },
+  invalid_origin: {
+    status: 403,
+    name: 'forbidden',
+    message: 'Start from the workspace connection page.',
+  },
   not_found: { status: 404, name: 'not_found', message: 'The requested resource does not exist.' },
   method_not_allowed: {
     status: 405,

@@ -18,7 +18,7 @@ import {
   toast,
 } from '@mailysend/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { useId, useState } from 'react'
 import { ConfirmDialog } from '~/components/app/confirm-dialog.tsx'
@@ -750,6 +750,15 @@ function TransportCard({
         </Callout>
       ) : null}
 
+      {entry.provider === 'microsoft_graph' ? (
+        <Link
+          to="/app/microsoft-365"
+          search={{}}
+          className="text-sm font-medium text-accent underline underline-offset-4"
+        >
+          Connect a Microsoft 365 administrator
+        </Link>
+      ) : null}
       {entry.provider === 'microsoft_graph' ? (
         <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-canvas p-4">
           <p className="m-0 text-[13px] leading-[1.55] text-muted">
