@@ -116,6 +116,11 @@ async function assertClaimCode(sql: Sql, code: string | undefined): Promise<void
 }
 
 /** `POST /v1/setup/claim/options` — a registration challenge for the first owner. */
+setup.use('/claim/*', async (_c, next) => {
+  if (getEnv().MS_MICROSOFT_OWNER_OBJECT_ID) throw apiError('not_implemented')
+  await next()
+})
+
 setup.post('/claim/options', async (c) => {
   const env = getEnv()
   const sql = tenancyFor(env).db('')

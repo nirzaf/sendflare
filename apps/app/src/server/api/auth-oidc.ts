@@ -16,6 +16,7 @@ import { consumeChallenge, storeChallenge } from '../webauthn.ts'
 import {
   activeLinkSession,
   bindMicrosoftIdentity,
+  createMicrosoftOwner,
   linkedMicrosoftMember,
   microsoftLinkStatus,
 } from './auth-microsoft.ts'
@@ -71,7 +72,8 @@ function microsoftEndpoint(endpoint: string) {
 const microsoftFetch = (endpoint: string, init?: RequestInit) =>
   fetch(microsoftEndpoint(endpoint), {
     ...init,
-    redirect: 'error',
+    // Inspect the response without following redirects. Callers reject non-2xx responses.
+    redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   })
 
@@ -307,10 +309,13 @@ oidc.get('/start', async (c) => {
   let flow: FlowState | MicrosoftFlow = newFlow()
   if (config.tenantId) {
     const sql = tenancyFor(env).db('')
-    if (!(await isClaimed(sql))) return microsoftResult(env.MS_PUBLIC_URL, '/setup')
+    if (!(await isClaimed(sql)) && !env.MS_MICROSOFT_OWNER_OBJECT_ID)
+      return microsoftResult(env.MS_PUBLIC_URL, '/setup')
+    let step = 'rate limiting'
     try {
       const ip = c.req.header('cf-connecting-ip') ?? 'local'
       await enforceRateLimitFor(env.CACHE, `oidc:${ip}`, 'microsoft:login')
+      step = 'provider discovery'
       document = await discover(config.issuer, true)
       flow = {
         ...flow,
@@ -318,6 +323,7 @@ oidc.get('/start', async (c) => {
         purpose: 'login',
         next: dashboardReturnPath(c.req.query('next')),
       } satisfies MicrosoftFlow
+      step = 'challenge storage'
       await storeChallenge(
         sql,
         flow.state,
@@ -326,7 +332,8 @@ oidc.get('/start', async (c) => {
         undefined,
         FLOW_TTL_MS,
       )
-    } catch {
+    } catch (error) {
+      console.error(`Microsoft sign-in could not start during ${step}.`, error)
       return microsoftResult(env.MS_PUBLIC_URL, '/sign-in?microsoft=unavailable')
     }
   } else {
@@ -420,7 +427,8 @@ async function finishMicrosoft(request: Request, config: OidcConfig & { tenantId
       linking ? `${settings}&microsoft=${notice}` : `/sign-in?microsoft=${notice}`,
     )
   try {
-    if (!(await isClaimed(sql))) return microsoftResult(publicUrl, '/setup')
+    const claimed = await isClaimed(sql)
+    if (!claimed && !env.MS_MICROSOFT_OWNER_OBJECT_ID) return microsoftResult(publicUrl, '/setup')
     const cookie = /(?:^|;\s*)ms_oidc=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
     const flow = await openFlow<MicrosoftFlow>(cookie, env.MS_SECRET)
     if (
@@ -484,6 +492,17 @@ async function finishMicrosoft(request: Request, config: OidcConfig & { tenantId
       return (await bindMicrosoftIdentity(sql, session, config.tenantId, objectId))
         ? microsoftResult(publicUrl, `${settings}&microsoft=linked`)
         : failure('conflict')
+    }
+    if (!claimed) {
+      const roles = (claims as IdTokenClaims & { wids?: unknown }).wids
+      if (
+        objectId !== env.MS_MICROSOFT_OWNER_OBJECT_ID?.toLowerCase() ||
+        !env.MS_OWNER_EMAIL ||
+        !Array.isArray(roles) ||
+        !roles.includes('62e90394-69f5-4237-9190-012177145e10')
+      )
+        return failure('unlinked')
+      await createMicrosoftOwner(sql, config.tenantId, objectId, normalizeEmail(env.MS_OWNER_EMAIL))
     }
     const user = await linkedMicrosoftMember(sql, config.tenantId, objectId)
     if (!user) return failure('unlinked')

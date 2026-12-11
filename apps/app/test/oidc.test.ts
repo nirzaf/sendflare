@@ -359,7 +359,7 @@ describe('Microsoft dashboard identity', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         if (url.endsWith('/.well-known/openid-configuration')) {
-          expect(init?.redirect).toBe('error')
+          expect(init?.redirect).toBe('manual')
           return Response.json({
             issuer,
             authorization_endpoint: `${microsoft}/${tenant}/oauth2/v2.0/authorize`,
@@ -380,7 +380,7 @@ describe('Microsoft dashboard identity', () => {
           })
         }
         if (url.endsWith('/token')) {
-          expect(init?.redirect).toBe('error')
+          expect(init?.redirect).toBe('manual')
           return Response.json({ id_token: token, access_token: 'discard-this' })
         }
         throw new Error('Unexpected provider request: ' + url)
@@ -460,6 +460,27 @@ describe('Microsoft dashboard identity', () => {
     expect(response.headers.get('location')).toBe('/sign-in?microsoft=unlinked')
     expect(response.headers.get('set-cookie')).not.toContain('ms_session=')
     expect(await h.sql.prepare('SELECT COUNT(*) AS n FROM users').first()).toEqual(before)
+  })
+
+  it('bootstraps only the designated Microsoft Global Administrator', async () => {
+    await h.sql.prepare('DELETE FROM memberships').run()
+    await h.sql.prepare("DELETE FROM settings WHERE key = 'instance_claimed_at'").run()
+    h.env.MS_MICROSOFT_OWNER_OBJECT_ID = objectId
+    h.env.MS_OWNER_EMAIL = 'admin@example.com'
+    const wids = ['62e90394-69f5-4237-9190-012177145e10']
+    expect((await callback(await start())).response.headers.get('location')).toContain('unlinked')
+    const wrongAccount = await callback(await start(), undefined, {
+      oid: 'f746862e-dbcf-4456-bbba-c86fc84d0a28',
+      wids,
+    })
+    expect(wrongAccount.response.headers.get('location')).toContain('unlinked')
+    expect((await callback(await start(), undefined, { wids })).response.status).toBe(303)
+    expect(
+      await h.sql.prepare("SELECT count(*) AS n FROM memberships WHERE role = 'owner'").first(),
+    ).toEqual({ n: 1 })
+    expect((await callback(await start())).response.headers.get('location')).toBe(
+      '/app/emails/em_1?source=logs',
+    )
   })
 
   it('turns off the Microsoft button and does not claim an unclaimed instance', async () => {

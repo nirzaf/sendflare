@@ -75,6 +75,13 @@ Studytomy Portal production uses Cloudflare Secrets Store. The production build 
 `STUDYTOMY_PORTAL_OIDC_CLIENT_SECRET` as `MS_OIDC_CLIENT_SECRET_STORE`. Update that
 Secrets Store entry when rotating the Entra credential.
 
+On a new Studytomy Portal production instance, **Continue with Microsoft** performs
+first-owner setup. The configured Entra object ID must match the signed token and
+the token must include the Global Administrator directory role. The app creates
+the owner and links that identity in the same transaction. Later sign-ins use the
+existing link. Enable **Directory roles** under **Token configuration** in Entra
+so the first sign-in carries the `wids` claim.
+
 1. Claim the instance at `/setup` using its normal claim and passkey flow.
 2. Sign in with your existing local method, then open **Settings → Access** within ten
    minutes and choose **Link Microsoft account**. Select your work or school account in

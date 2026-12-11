@@ -65,6 +65,7 @@ export interface Env {
    */
   MS_OIDC_ISSUER?: string
   MS_OIDC_CLIENT_ID?: string
+  MS_MICROSOFT_OWNER_OBJECT_ID?: string
   MS_OIDC_CLIENT_SECRET?: string
   /** Optional Cloudflare Secrets Store binding for the OIDC client secret. */
   MS_OIDC_CLIENT_SECRET_STORE?: { get(): Promise<string> }

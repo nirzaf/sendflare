@@ -49,6 +49,7 @@ instance.get('/', async () => {
   const verifiedDomains = verified?.n ?? 0
   const access = Boolean(env.MS_ACCESS_TEAM && env.MS_ACCESS_AUD)
   const oidcSet = oidcConfig()
+  const microsoft = Boolean(oidcSet?.tenantId && (claimed || env.MS_MICROSOFT_OWNER_OBJECT_ID))
 
   return Response.json({
     object: 'instance',
@@ -75,8 +76,8 @@ instance.get('/', async () => {
       device: true,
       // Rendered only when all three of issuer, client id and secret are set,
       // so the button on the sign-in page is never a button that cannot work.
-      oidc: Boolean(oidcSet && (!oidcSet.tenantId || claimed)),
-      microsoft: Boolean(claimed && oidcSet?.tenantId),
+      oidc: Boolean(oidcSet && (!oidcSet.tenantId || microsoft)),
+      microsoft,
       oidc_label: oidcSet?.label ?? null,
     },
     sending: {

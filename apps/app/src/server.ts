@@ -122,7 +122,8 @@ async function route(request: Request, env: Env, _ctx: ExecutionContextLike): Pr
   // window sitting where the operator expected their dashboard.
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     const sql = tenancyFor(env).db('')
-    if (!(await isClaimed(sql))) return redirect('/setup')
+    if (!(await isClaimed(sql)))
+      return redirect(env.MS_MICROSOFT_OWNER_OBJECT_ID ? '/sign-in' : '/setup')
     if (!(await actorFromSession(request, sql))) {
       // The demo tour is the one way past this without a session, and only on
       // a shop window. It is not an authentication bypass: the shell rendered
@@ -138,11 +139,20 @@ async function route(request: Request, env: Env, _ctx: ExecutionContextLike): Pr
     }
   }
 
+  if ((pathname === '/setup' || pathname === '/setup/') && env.MS_MICROSOFT_OWNER_OBJECT_ID)
+    return redirect('/sign-in')
+
   if (pathname === '/' && env.MS_LANDING === 'app') {
     // The marketing pages stay reachable by URL — `/docs` is the reason anybody
     // self-hosts this in the first place — but they are not what the root of
     // your own instance should be.
-    return redirect((await isClaimed(tenancyFor(env).db(''))) ? '/app' : '/setup')
+    return redirect(
+      (await isClaimed(tenancyFor(env).db('')))
+        ? '/app'
+        : env.MS_MICROSOFT_OWNER_OBJECT_ID
+          ? '/sign-in'
+          : '/setup',
+    )
   }
 
   // Sign-out is a plain form POST rather than a `fetch` to `/v1`, because the

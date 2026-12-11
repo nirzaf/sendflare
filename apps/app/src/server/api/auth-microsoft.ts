@@ -97,3 +97,34 @@ export async function bindMicrosoftIdentity(
     .first()
   return Boolean(match)
 }
+
+/** D1 runs the batch in one transaction. A competing claim can create no rows. */
+export async function createMicrosoftOwner(
+  sql: Sql,
+  tenantId: string,
+  objectId: string,
+  email: string,
+) {
+  const userId = newId('user')
+  const now = new Date().toISOString()
+  await sql.batch([
+    sql
+      .prepare(`INSERT INTO users (id, email, created_at)
+      SELECT ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM settings WHERE workspace_id = '' AND key = 'instance_claimed_at')
+        AND NOT EXISTS (SELECT 1 FROM memberships WHERE role = 'owner')`)
+      .bind(userId, email, now),
+    sql
+      .prepare(`INSERT INTO memberships (workspace_id, user_id, role, created_at)
+      SELECT 'ws_default', id, 'owner', ? FROM users WHERE id = ?`)
+      .bind(now, userId),
+    sql
+      .prepare(`INSERT INTO external_identities (id, provider, tenant_id, object_id, user_id, created_at)
+      SELECT ?, 'microsoft', ?, ?, id, ? FROM users WHERE id = ?`)
+      .bind(newId('event'), tenantId, objectId, now, userId),
+    sql
+      .prepare(`INSERT INTO settings (workspace_id, key, value, updated_at)
+      SELECT '', 'instance_claimed_at', ?, ? FROM users WHERE id = ?`)
+      .bind(now, now, userId),
+  ])
+}

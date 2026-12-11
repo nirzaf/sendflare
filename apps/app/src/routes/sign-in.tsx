@@ -222,7 +222,7 @@ function SignInPage() {
   )
 
   // An instance nobody has claimed has nothing to sign in to yet.
-  if (instance && !instance.claimed) return <Unclaimed />
+  if (instance && !instance.claimed && !microsoftEnabled) return <Unclaimed />
 
   return (
     <AuthLayout footerLinks={FOOTER_LINKS}>
