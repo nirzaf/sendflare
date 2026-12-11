@@ -489,6 +489,12 @@ The production build validates the bundle with a Wrangler dry run and reuses the
 D1, KV, R2, and queue bindings. After deploy, the pipeline checks that `/v1/health` returns
 `status: operational` and `database: ok`.
 
+The Workers Builds secret `MS_PRODUCTION_DEPLOY_TOKEN` holds the production deploy
+token. It needs **Account → Secrets Store → Write** in addition to its Worker,
+route, and queue permissions because the deployment binds the Entra and Graph
+credentials from Secrets Store. The GitHub Actions fallback deploy token needs
+the same permission. [Cloudflare Secrets Store access control](https://developers.cloudflare.com/secrets-store/access-control/)
+
 GitHub Actions runs lint, typechecking, and tests. To redeploy the current `main` commit
 manually, run the **CI** workflow on `main`. The deployment job reads its Cloudflare
 credential and binding IDs from the `production` environment.
@@ -498,8 +504,8 @@ credential and binding IDs from the `production` environment.
 curl --fail-with-body https://mail-api.quadrate.lk/v1/health
 ```
 
-The production instance requires a claim code during initial setup and uses Microsoft
-Graph as its default sending transport. To deploy your own instance, use the
+The production instance uses Microsoft Entra administrator sign-in for initial setup
+and Microsoft Graph as its default sending transport. To deploy your own instance, use the
 [self-hosted build instructions](#self-host-on-cloudflare-workers).
 
 ---
