@@ -1,7 +1,7 @@
 name: CI
 
-# Pull requests run the same verification as pushes to main. The production
-# environment is available only to the deployment job in the canonical repo.
+# Cloudflare Workers Builds deploys main on push. Use this workflow to verify
+# pull requests and to redeploy the current main commit manually if needed.
 on:
   push:
     branches: [main]
@@ -42,7 +42,7 @@ jobs:
     name: Deploy Studytomy Portal
     if: >-
       github.repository == 'nirzaf/sendflare' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'workflow_dispatch'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 25
