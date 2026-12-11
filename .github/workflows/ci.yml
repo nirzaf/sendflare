@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -39,7 +40,9 @@ jobs:
 
   deploy-production:
     name: Deploy Studytomy Portal
-    if: github.repository == 'nirzaf/sendflare' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'nirzaf/sendflare' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 25
