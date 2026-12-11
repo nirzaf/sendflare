@@ -1,4 +1,4 @@
-# Cloudflare Mail Portal via Microsoft Graph API
+# QTS MailFlare Portal
 
 A self-hosted transactional email API and dashboard for Microsoft 365. The app runs on
 Cloudflare Workers and submits mail through Microsoft Graph `sendMail` using Exchange

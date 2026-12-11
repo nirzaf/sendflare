@@ -1,26 +1,21 @@
 import { cn } from '@mailysend/ui'
+import { SITE_NAME } from '../../seo/site.ts'
 
 export interface WordmarkProps {
   size?: 'sm' | 'md'
   tone?: 'paper' | 'dark'
   className?: string
-  product?: 'MailySend' | 'Studytomy Portal'
 }
 
 /**
- * The logo lockup. The `M` is a real character rather than an image so it
+ * The logo lockup. The initial is a real character rather than an image so it
  * inherits the mono face and needs no dimensions, no second request and no
  * decorative `alt` that a screen reader has to skip.
  */
-export const Wordmark = ({
-  size = 'md',
-  tone = 'paper',
-  className,
-  product = 'MailySend',
-}: WordmarkProps) => (
+export const Wordmark = ({ size = 'md', tone = 'paper', className }: WordmarkProps) => (
   <a
     href="/"
-    aria-label={`${product} home`}
+    aria-label={`${SITE_NAME} home`}
     className={cn('flex items-center gap-2.5 no-underline', className)}
   >
     <span
@@ -30,7 +25,7 @@ export const Wordmark = ({
         size === 'sm' ? 'size-[26px] text-[13px]' : 'size-[27px] text-[13px]',
       )}
     >
-      {product[0]}
+      {SITE_NAME[0]}
     </span>
     <span
       className={cn(
@@ -39,7 +34,7 @@ export const Wordmark = ({
         tone === 'dark' ? 'text-paper' : 'text-ink',
       )}
     >
-      {product}
+      {SITE_NAME}
     </span>
   </a>
 )

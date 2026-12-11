@@ -1,6 +1,6 @@
 # Sending
 
-Studytomy Portal does not deliver mail. A transport does, and which one you pick
+QTS MailFlare Portal does not deliver mail. A transport does, and which one you pick
 changes what you have to publish in DNS, how large a message may be, and how
 much you get told about what happened afterwards. This page is about choosing
 one and setting it up honestly.
@@ -49,10 +49,10 @@ Cloudflare onboards a domain itself, and it does it better than we could.
    Onboard Domain**. The domain must already be on the same Cloudflare account.
 2. Cloudflare writes every record automatically — the MX bounce records, the SPF
    include, DKIM at `cf-bounce._domainkey.<domain>`, and DMARC.
-3. Back in Studytomy Portal, press **Check records**. Verification is pure observation
+3. Back in QTS MailFlare Portal, press **Check records**. Verification is pure observation
    over DNS-over-HTTPS, so **no API token is needed**.
 
-Studytomy Portal therefore shows **no records to copy** for a Cloudflare domain. The
+QTS MailFlare Portal therefore shows **no records to copy** for a Cloudflare domain. The
 records it lists are marked *published for you* and exist only so verification
 has something to resolve. Publishing your own version of one is how a domain
 ends up with two conflicting answers to the same question.
@@ -67,7 +67,7 @@ why the button hands you to the dashboard rather than pretending to do it.
    `us-east-1` proves nothing about `eu-west-1`.
 2. Bind the domain to SES and press **Set up with this transport**. This calls
    `CreateEmailIdentity` with **BYODKIM**, handing SES the RSA private key
-   Studytomy Portal generated for this domain, and configures the MAIL FROM subdomain
+   QTS MailFlare Portal generated for this domain, and configures the MAIL FROM subdomain
    so bounces align with your domain rather than with amazonses.com.
 3. Publish the four records shown, then verify.
 
@@ -87,12 +87,12 @@ pointed at this instance. Without one, SES reports nothing back and
 ## Resend
 
 1. Enter the API key.
-2. Bind the domain to Resend and press **Set up with this transport**. Studytomy Portal
+2. Bind the domain to Resend and press **Set up with this transport**. QTS MailFlare Portal
    calls `POST /domains` and then shows *their* records and *their* verification
    state.
 
 Resend mints its own DKIM key under its own selector, neither of which is
-knowable before the domain exists there. Earlier versions of Studytomy Portal printed a
+knowable before the domain exists there. Earlier versions of QTS MailFlare Portal printed a
 row whose value was the literal text *"add the DKIM value shown in your Resend
 dashboard"* — unverifiable by construction. It is gone.
 
@@ -149,7 +149,7 @@ row so it stays reversible.
 
 ## DKIM
 
-Studytomy Portal generates an RSA-2048 keypair per domain. The private half never
+QTS MailFlare Portal generates an RSA-2048 keypair per domain. The private half never
 leaves the row and is not readable through the API. Signing is relaxed/relaxed,
 `rsa-sha256`, over WebCrypto, and only headers actually present in the message
 are listed in `h=` — listing an absent header is how a signature ends up

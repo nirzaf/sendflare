@@ -1,6 +1,6 @@
 # Microsoft Graph / Microsoft 365
 
-Studytomy Portal can send transactional messages through Microsoft Graph using
+QTS MailFlare Portal can send transactional messages through Microsoft Graph using
 Microsoft Entra application authentication and Exchange Online. The sender is
 an Exchange mailbox that has been explicitly allowlisted in the workspace.
 
@@ -12,7 +12,7 @@ and its own delegated registration. [Microsoft dashboard sign-in](AUTH.md#micros
 
 Create a single-tenant app registration in Microsoft Entra ID. Record its
 **Directory (tenant) ID** and **Application (client) ID**, then create a client
-secret and copy its value into a secret manager. Studytomy Portal exchanges
+secret and copy its value into a secret manager. QTS MailFlare Portal exchanges
 these values at the tenant-specific Entra token endpoint using the
 `client_credentials` grant and `https://graph.microsoft.com/.default` scope.
 
@@ -47,17 +47,17 @@ Set-Mailbox -Identity sender@contoso.com -CustomAttribute15 "StudytomyGraphSend"
 New-ServicePrincipal `
   -AppId <application-client-id> `
   -ObjectId <enterprise-application-object-id> `
-  -DisplayName "Studytomy Portal Graph sender"
+  -DisplayName "QTS MailFlare Portal Graph sender"
 
 New-ManagementScope `
-  -Name "Studytomy Portal Graph senders" `
+  -Name "QTS MailFlare Portal Graph senders" `
   -RecipientRestrictionFilter "CustomAttribute15 -eq 'StudytomyGraphSend'"
 
 New-ManagementRoleAssignment `
-  -Name "Studytomy Portal scoped Mail.Send" `
+  -Name "QTS MailFlare Portal scoped Mail.Send" `
   -App <enterprise-application-object-id> `
   -Role "Application Mail.Send" `
-  -CustomResourceScope "Studytomy Portal Graph senders"
+  -CustomResourceScope "QTS MailFlare Portal Graph senders"
 
 Test-ServicePrincipalAuthorization `
   -Identity <enterprise-application-object-id> `
@@ -122,12 +122,11 @@ only environment fallback; a missing or invalid Graph configuration fails
 closed rather than switching to another transport. See
 [CONFIGURATION.md](CONFIGURATION.md) for deployment variables.
 
-Studytomy Portal production uses the dedicated **Studytomy Portal Graph Sender**
-registration and binds `STUDYTOMY_PORTAL_GRAPH_CLIENT_SECRET` from Cloudflare
+QTS MailFlare Portal production uses a dedicated Graph Sender registration and binds `STUDYTOMY_PORTAL_GRAPH_CLIENT_SECRET` from Cloudflare
 Secrets Store as `MS_GRAPH_CLIENT_SECRET_STORE`. Its Exchange Online
 `Application Mail.Send` role is organization-wide. In the default workspace,
 `MS_GRAPH_TENANT_MAILBOXES=1` lets Exchange resolve and authorize sender mailboxes
-across the tenant's domains, including domains absent from Studytomy Portal.
+across the tenant's domains, including domains absent from QTS MailFlare Portal.
 Mailboxes still need to exist and be usable by Graph. Workspace credential
 overrides and installations with this setting off continue to use a mailbox
 allowlist. The production test form can select a sender and defaults to
@@ -148,7 +147,7 @@ submission, use a Test API key or the dashboard's **Overview → Send test email
 ## 4. Set up the sending domain in Microsoft 365
 
 Create or add the domain in the Microsoft 365 admin center. For outbound Graph
-sends, Studytomy Portal does not generate DKIM keys, guess tenant-specific DNS
+sends, QTS MailFlare Portal does not generate DKIM keys, guess tenant-specific DNS
 records, create Cloudflare Email Routing records, or change MX records.
 
 - **SPF:** keep one SPF TXT record for the domain. Merge
@@ -174,7 +173,7 @@ email rather than a DNS lookup.
 Graph sends support text and HTML, To/CC/BCC/Reply-To, display names, custom
 `X-` headers, templates, scheduled sends, and inline/file attachments. The MIME
 path is used when both text and HTML are present. The adapter does not add
-Studytomy Portal DKIM signatures or return-path headers.
+QTS MailFlare Portal DKIM signatures or return-path headers.
 
 - Each direct-send attachment must be **under 3 MiB**.
 - The complete JSON or base64 MIME request must be **at most 4 MiB**, including
@@ -199,7 +198,7 @@ Studytomy Portal DKIM signatures or return-path headers.
   message is not automatically retried or failed over because Exchange may have
   accepted it. Check the sender's Sent Items and Exchange message trace before
   manually resending.
-- Set `expires_at` on time-sensitive messages such as OTPs. Studytomy Portal
+- Set `expires_at` on time-sensitive messages such as OTPs. QTS MailFlare Portal
   checks it at acceptance and immediately before Graph submission; expired
   messages are not sent.
 
@@ -210,7 +209,7 @@ authorized Entra/Exchange credentials and a designated recipient.
 ## Connect a Microsoft 365 administrator to a workspace
 
 Workspace owners can open **Settings → Transports → Connect a Microsoft 365
-administrator**. Microsoft handles sign-in in its own window. Studytomy Portal
+administrator**. Microsoft handles sign-in in its own window. QTS MailFlare Portal
 records the verified tenant, administrator identity, Entra directory roles, and
 delegated scopes returned for this sign-in. This is a snapshot. Use **Verify
 again with Microsoft** to check the current roles and scopes.

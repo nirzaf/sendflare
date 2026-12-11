@@ -108,7 +108,7 @@ export function deriveSending(domain: DomainRecord): Track {
           'resolving',
           'Records resolve',
           'unknowable',
-          'Studytomy Portal does not generate or verify these tenant-specific records.',
+          'QTS MailFlare Portal does not generate or verify these tenant-specific records.',
         ),
         step(
           'aligned',

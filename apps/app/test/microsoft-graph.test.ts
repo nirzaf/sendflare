@@ -27,7 +27,7 @@ function setup(overrides: Partial<ConstructorParameters<typeof MicrosoftGraphPro
     from: { address: 'sender@acme.test', name: 'Studytomy', domain: 'acme.test' },
     to: [{ address: 'recipient@example.test', domain: 'example.test' }],
     subject: 'A Graph test',
-    text: 'Hello from Studytomy Portal.',
+    text: 'Hello from QTS MailFlare Portal.',
     ...more,
   })
   return { config, message, provider: new MicrosoftGraphProvider(config) }

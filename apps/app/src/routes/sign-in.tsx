@@ -34,7 +34,7 @@ export const Route = createFileRoute('/sign-in')({
     pageHead({
       title: 'Sign in',
       description:
-        'Sign in to Studytomy Portal with your linked Microsoft work or school account or an available local sign-in method.',
+        'Sign in to QTS MailFlare Portal with your linked Microsoft work or school account or an available local sign-in method.',
       path: '/sign-in',
       image: '/og/sign-in.png',
       jsonLd: [breadcrumbSchema([{ name: 'Sign in', path: '/sign-in' }])],
@@ -229,8 +229,8 @@ function SignInPage() {
       <h1 className="ms-display-2 m-0 mb-2.5">Sign in</h1>
       <p className="m-0 mb-7 text-[15.5px] leading-[1.6] text-muted">
         {microsoftEnabled
-          ? 'Use the work or school account you linked in Studytomy Portal.'
-          : 'Choose a sign-in method for your Studytomy Portal workspace.'}
+          ? 'Use the work or school account you linked in QTS MailFlare Portal.'
+          : 'Choose a sign-in method for your QTS MailFlare Portal workspace.'}
       </p>
 
       {instance?.previous_public_url ? (

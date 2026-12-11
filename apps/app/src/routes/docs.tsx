@@ -47,7 +47,7 @@ export const Route = createFileRoute('/docs')({
     pageHead({
       title: 'Docs',
       description:
-        'Studytomy Portal API documentation: quickstart, domains and DNS, transactional email, Microsoft Graph, recipes for common frameworks, scheduling, templates, audiences, broadcasts, automations, inbound mail, webhooks, SDKs and error codes.',
+        'QTS MailFlare Portal API documentation: quickstart, domains and DNS, transactional email, Microsoft Graph, recipes for common frameworks, scheduling, templates, audiences, broadcasts, automations, inbound mail, webhooks, SDKs and error codes.',
       path: '/docs',
       image: '/og/docs.png',
       jsonLd: [
@@ -844,7 +844,7 @@ function DocsPage() {
             heading="Providers: Cloudflare, Amazon SES, Resend, Microsoft Graph"
           >
             <Lede>
-              Studytomy Portal separates the API you code against from the wire that carries the
+              QTS MailFlare Portal separates the API you code against from the wire that carries the
               mail. Cloudflare Email Service is the default. Use Amazon SES for cost-first bulk
               delivery, Resend while you migrate, or Microsoft Graph to send through an existing
               Exchange Online tenant.
@@ -914,7 +914,7 @@ function DocsPage() {
               32-character <Mono>MS_DATA_KEY</Mono> before saving credentials.
             </p>
             <p className="mt-3.5 mb-0 text-[15px] leading-[1.7] text-muted">
-              Publish Microsoft 365's SPF, DKIM, and DMARC records. Studytomy Portal marks the
+              Publish Microsoft 365's SPF, DKIM, and DMARC records. QTS MailFlare Portal marks the
               domain externally managed and does not generate DKIM, guess tenant-specific DNS
               values, create Cloudflare routing records, or change MX. A Graph{' '}
               <Mono>202 Accepted</Mono> result confirms acceptance only; see the{' '}

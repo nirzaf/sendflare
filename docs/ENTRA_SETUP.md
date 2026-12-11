@@ -1,4 +1,4 @@
-# Microsoft Entra setup for Studytomy Portal
+# Microsoft Entra setup for QTS MailFlare Portal
 
 Use Azure CLI for Entra configuration and Exchange Online PowerShell for mailbox
 authorization. Use the browser for interactive sign-in, MFA, and tenant consent
@@ -9,9 +9,9 @@ the Microsoft public cloud and a single-workspace deployment.
 
 | Registration | Purpose | Microsoft access |
 | --- | --- | --- |
-| Studytomy Portal Dashboard Sign-in | Sign in and link Microsoft work accounts | OIDC scopes `openid profile email` |
-| Studytomy Portal Graph Sender | Send through Graph and list tenant domains | Exchange Online `Application Mail.Send` and Graph application `Domain.Read.All` for automatic domain discovery |
-| Studytomy Portal Microsoft 365 Connection (optional) | Verify a workspace administrator and record their claims and delegated scopes | OIDC plus Graph delegated `User.Read` |
+| QTS MailFlare Portal Dashboard Sign-in | Sign in and link Microsoft work accounts | OIDC scopes `openid profile email` |
+| QTS MailFlare Portal Graph Sender | Send through Graph and list tenant domains | Exchange Online `Application Mail.Send` and Graph application `Domain.Read.All` for automatic domain discovery |
+| QTS MailFlare Portal Microsoft 365 Connection (optional) | Verify a workspace administrator and record their claims and delegated scopes | OIDC plus Graph delegated `User.Read` |
 
 Keep the Graph sender registration and credential separate. The optional
 administrator connection can use a dedicated registration or reuse the dashboard
@@ -47,7 +47,7 @@ interactive sign-in from a compliant browser. In the Entra admin center, use
 
 ```bash
 OIDC_APP_ID=$(az ad app create \
-  --display-name 'Studytomy Portal Dashboard Sign-in' \
+  --display-name 'QTS MailFlare Portal Dashboard Sign-in' \
   --sign-in-audience AzureADMyOrg \
   --web-redirect-uris "$PORTAL_ORIGIN/v1/auth/oidc/callback" \
   --query appId --output tsv)
@@ -94,7 +94,7 @@ See [Authentication](AUTH.md).
 
 ```bash
 SENDER_APP_ID=$(az ad app create \
-  --display-name 'Studytomy Portal Graph Sender' \
+  --display-name 'QTS MailFlare Portal Graph Sender' \
   --sign-in-audience AzureADMyOrg --query appId --output tsv)
 SENDER_SP_ID=$(az ad sp create --id "$SENDER_APP_ID" --query id --output tsv)
 
@@ -147,11 +147,11 @@ Connect-ExchangeOnline -UserPrincipalName '<exchange-admin-upn>'
 Get-ServicePrincipal -Identity $senderSpId
 # Create the Exchange service principal only if it is absent.
 New-ServicePrincipal -AppId $senderAppId -ObjectId $senderSpId `
-  -DisplayName 'Studytomy Portal Graph Sender'
+  -DisplayName 'QTS MailFlare Portal Graph Sender'
 
 Get-ManagementRoleAssignment -RoleAssignee $senderSpId -Role 'Application Mail.Send'
 # Create this organization-wide assignment only for approved tenant-wide sending.
-New-ManagementRoleAssignment -Name 'Studytomy Portal tenant Mail.Send' `
+New-ManagementRoleAssignment -Name 'QTS MailFlare Portal tenant Mail.Send' `
   -App $senderSpId -Role 'Application Mail.Send'
 
 Test-ServicePrincipalAuthorization -Identity $senderSpId -Resource '<first-sender-mailbox>'
@@ -189,12 +189,12 @@ STORE_ID='<cloudflare-secrets-store-id>'
 WRANGLER_CONFIG='<path-to-the-target-worker-config>'
 
 az ad app credential reset --id "$OIDC_APP_ID" --append \
-  --display-name 'Studytomy Portal Worker sign-in' --years 1 --query password --output tsv |
+  --display-name 'QTS MailFlare Portal Worker sign-in' --years 1 --query password --output tsv |
   bunx --no-install wrangler secrets-store secret create "$STORE_ID" \
     --config "$WRANGLER_CONFIG" --name PORTAL_OIDC_CLIENT_SECRET --scopes workers --remote
 
 az ad app credential reset --id "$SENDER_APP_ID" --append \
-  --display-name 'Studytomy Portal Worker Graph' --years 1 --query password --output tsv |
+  --display-name 'QTS MailFlare Portal Worker Graph' --years 1 --query password --output tsv |
   bunx --no-install wrangler secrets-store secret create "$STORE_ID" \
     --config "$WRANGLER_CONFIG" --name PORTAL_GRAPH_CLIENT_SECRET --scopes workers --remote
 ```

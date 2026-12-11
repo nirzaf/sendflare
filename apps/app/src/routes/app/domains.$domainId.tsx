@@ -344,8 +344,8 @@ function DomainDetail() {
         <Callout variant="info" title="Microsoft 365 manages sender DNS">
           Merge <code>include:spf.protection.outlook.com</code> into the domain’s existing SPF
           record; keep one SPF record only. Copy the DKIM CNAME values from your Microsoft 365
-          tenant, then set the DMARC policy your organization requires. Studytomy Portal does not
-          invent tenant selectors, create DNS records, or change MX records.{' '}
+          tenant, then set the DMARC policy your organization requires. QTS MailFlare Portal does
+          not invent tenant selectors, create DNS records, or change MX records.{' '}
           <a
             className="text-accent underline-offset-2 hover:underline"
             href="https://learn.microsoft.com/microsoft-365/admin/setup/add-domain"

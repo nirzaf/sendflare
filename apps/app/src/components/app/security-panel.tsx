@@ -108,7 +108,7 @@ function MicrosoftAccountSection({ notice }: { notice?: string }) {
   return (
     <Section
       title="Microsoft account"
-      lede="Link your work or school account to sign in to Studytomy Portal. Keep a passkey or recovery code for access if Microsoft sign-in is unavailable."
+      lede="Link your work or school account to sign in to QTS MailFlare Portal. Keep a passkey or recovery code for access if Microsoft sign-in is unavailable."
     >
       {notice ? (
         <p className="m-0 text-sm text-ink" role="status">

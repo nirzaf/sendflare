@@ -39,7 +39,7 @@ jobs:
       - run: bun run verify
 
   deploy-production:
-    name: Deploy Studytomy Portal
+    name: Deploy QTS MailFlare Portal
     if: >-
       github.repository == 'nirzaf/sendflare' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch'

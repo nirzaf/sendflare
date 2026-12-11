@@ -24,12 +24,12 @@ export const SITE_URL = (typeof __MS_SITE_URL__ === 'string' ? __MS_SITE_URL__ :
   '',
 )
 
-export const SITE_NAME = 'MailySend'
+export const SITE_NAME = 'QTS MailFlare Portal'
 
 export const SITE_TAGLINE = 'Resend, on your Cloudflare.'
 
 export const SITE_DESCRIPTION =
-  'MailySend is a Resend-compatible email platform — sending, receiving, broadcasts and ' +
+  `${SITE_NAME} is a Resend-compatible email platform — sending, receiving, broadcasts and ` +
   'analytics — that deploys into your own Cloudflare account. MIT licensed, no vendor bill.'
 
 /** The @handle used for `twitter:site`. */

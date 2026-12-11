@@ -11,6 +11,7 @@ import { RequireSession } from '~/components/app/require-session.tsx'
 import { AppScopeProvider } from '~/components/app/scope.tsx'
 import { createQueryClient } from '~/lib/query.ts'
 import { appHead } from '~/seo'
+import { SITE_NAME } from '~/seo/site.ts'
 
 /**
  * The authenticated shell.
@@ -60,10 +61,10 @@ function AppLayout() {
                 <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-card lg:flex">
                   <div className="flex h-[57px] shrink-0 items-center gap-2.5 border-b border-line px-5">
                     <span className="grid size-[22px] place-items-center rounded-[7px] bg-accent font-mono text-[11px] font-bold text-white">
-                      S
+                      {SITE_NAME[0]}
                     </span>
                     <span className="font-display text-[15px] font-medium -tracking-[0.02em]">
-                      Studytomy Portal
+                      {SITE_NAME}
                     </span>
                   </div>
                   <AppSidebar />

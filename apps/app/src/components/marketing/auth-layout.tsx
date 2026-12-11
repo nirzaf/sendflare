@@ -55,7 +55,7 @@ export const AuthLayout = ({
           : 'w-full max-w-[480px] rounded-xl border border-line bg-card p-5 sm:p-8',
       )}
     >
-      <Wordmark size="sm" className="mb-auto" product={panel ? undefined : 'Studytomy Portal'} />
+      <Wordmark size="sm" className="mb-auto" />
       <div className={cn('w-full', panel ? 'my-12' : 'my-8', formWidth)}>{children}</div>
       <nav aria-label="Supporting links" className="flex flex-wrap items-center gap-5 text-[13px]">
         {footerLinks.map((link) => (
